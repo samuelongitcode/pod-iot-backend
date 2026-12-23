@@ -57,6 +57,10 @@ async function seedRules(): Promise<void> {
 }
 
 async function seedDevices(): Promise<void> {
+  if (process.env.SEED_DEMO_DEVICES === 'false') {
+    console.log('seed: demo devices skipped (SEED_DEMO_DEVICES=false)');
+    return;
+  }
   const pepper = process.env.DEVICE_KEY_PEPPER;
   if (!pepper) throw new Error('DEVICE_KEY_PEPPER is required to create device keys');
   const devices = [

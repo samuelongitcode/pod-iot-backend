@@ -176,6 +176,7 @@ characters or still a placeholder.
 | `TRUST_PROXY` | 1 | proxy hops in front of the API (client IP for rate limits) |
 | `CORS_ORIGINS` | empty | allowed dashboard origins |
 | `SEED_*` | — | seed users (seed script only) |
+| `SEED_DEMO_DEVICES` | true | `false` = the seed does not create the 3 demo devices |
 
 ## Architecture
 
