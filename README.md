@@ -12,6 +12,7 @@ Backend service for an IoT operations dashboard: it authenticates **users** and 
 | [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) | Security choices, data model, failure handling, first production changes, follow-up questions |
 | [docs/postman_collection.json](docs/postman_collection.json) | Postman collection (login stores the token automatically) |
 | `/docs` on a running server | Swagger UI / OpenAPI generated from the code |
+| `/admin` on a running server | Operations dashboard: sign in, devices, keys, readings, alerts, rules, users |
 | [scripts/demo.sh](scripts/demo.sh) | curl walkthrough of every feature |
 | [device-simulator/](device-simulator/README.md) | Python web app that plays the devices (separate client of the API) |
 
@@ -38,7 +39,7 @@ This starts four services:
 | `worker` | alert evaluator, offline sweeper, housekeeping |
 | `simulator` | device simulator page on `127.0.0.1:${SIMULATOR_PORT}` (default 8781) |
 
-- API: `http://localhost:8780/api/v1` · Swagger: `http://localhost:8780/docs` · health: `/health`, `/health/ready`
+- API: `http://localhost:8780/api/v1` · Swagger: `http://localhost:8780/docs` · dashboard: `http://localhost:8780/admin` · health: `/health`, `/health/ready`
 - The seed creates one user per role from `SEED_*` variables, 8 parameters, 4 alert rules and three demo devices.
   A demo device's key is printed **once** in `docker compose logs migrate` the first time it is created.
 
@@ -146,6 +147,7 @@ src/
   dashboard/                summary aggregates
   worker/                   scheduler for the worker process
   database/seed.ts          repeatable seed
+public/admin/               operations dashboard (static HTML/JS client of the API, served at /admin)
 prisma/schema.prisma + migrations/   data model; hand-written partial indexes and CHECKs in the migration
 test/unit, test/e2e         Jest tests
 ```

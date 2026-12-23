@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>POD IoT — Operations dashboard</title>
+<link rel="stylesheet" href="/admin/app.css">
+</head>
+<body>
+<header>
+  <h1>POD IoT Operations</h1>
+  <nav id="nav" hidden>
+    <button data-view="overview">Overview</button>
+    <button data-view="devices">Devices</button>
+    <button data-view="alerts">Alerts</button>
+    <button data-view="rules">Alert rules</button>
+    <button data-view="users" data-role="ADMIN">Users</button>
+    <a href="/docs" target="_blank" rel="noopener">API docs</a>
+  </nav>
+  <span id="who"></span>
+</header>
+
+<section id="login" class="card narrow" hidden>
+  <h2>Sign in</h2>
+  <form id="loginForm">
+    <label>Email <input name="email" type="email" required autocomplete="username" placeholder="admin@pod-iot.demo"></label>
+    <label>Password <input name="password" type="password" required autocomplete="current-password"></label>
+    <button class="primary" type="submit">Sign in</button>
+  </form>
+  <p class="hint">Uses <code>POST /api/v1/auth/login</code>. The 15-minute access token is refreshed automatically with the single-use refresh token.</p>
+</section>
+
+<main id="main" hidden></main>
+<div id="modal" class="modal" hidden><div class="card" id="modalBody"></div></div>
+<div id="toast"></div>
+<script src="/admin/app.js"></script>
+</body>
+</html>

@@ -2,6 +2,7 @@ import { INestApplication } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
+import { join } from 'node:path';
 import { ProblemDetailsFilter } from './common/filters/problem-details.filter';
 import { buildValidationPipe } from './common/pipes/validation';
 import { AppConfig } from './config/configuration';
@@ -16,6 +17,8 @@ export function configureApp(app: INestApplication, config: AppConfig): void {
   if (config.corsOrigins.length) {
     app.enableCors({ origin: config.corsOrigins, credentials: false });
   }
+  // Operations dashboard: static browser client of this API (no server-side logic, same origin)
+  express.useStaticAssets(join(process.cwd(), 'public', 'admin'), { prefix: '/admin', index: 'index.html', maxAge: '5m' });
   app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/ready'] });
   app.useGlobalPipes(buildValidationPipe());
   app.useGlobalFilters(new ProblemDetailsFilter());

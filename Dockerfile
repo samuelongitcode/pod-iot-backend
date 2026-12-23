@@ -31,6 +31,7 @@ RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY prisma ./prisma
 RUN npx prisma generate
 COPY --from=build /app/dist ./dist
+COPY public ./public
 USER node
 EXPOSE 3000
 ENTRYPOINT ["/usr/bin/tini", "--"]

@@ -33,6 +33,10 @@
 - **Logging:** structured JSON (pino) with a request id; `Authorization`, `X-Device-Key` and cookies are
   redacted; request and response **bodies are never logged** (telemetry and credentials stay out of logs).
 - **Errors:** 5xx responses never contain stack traces or SQL; details are logged with the request id.
+- **Dashboard and docs:** `/admin` and `/docs` are public pages but hold no data; every action is an API call
+  that needs a token, and the API (not the page) enforces roles. Tokens are kept in `sessionStorage`, all API data
+  is HTML-escaped, and helmet's Content-Security-Policy only allows scripts from the same origin. In production,
+  `/docs` would be disabled or put behind the company SSO (e.g. Cloudflare Access).
 - **Secrets:** only in the environment; the app refuses placeholder or short secrets; `.env` is git-ignored;
   the container runs as a non-root user; PostgreSQL is not published; the API binds to 127.0.0.1 behind a
   reverse proxy / tunnel; `helmet` sets security headers.
