@@ -59,8 +59,9 @@
 
 <section id="login" class="card" hidden>
   <h2>Log in with an API user</h2>
-  <label>Email</label><input id="email" type="email" autocomplete="username">
-  <label>Password</label><input id="password" type="password" autocomplete="current-password">
+  <label>Email</label><input id="email" type="email" autocomplete="username" placeholder="admin@pod-iot.demo">
+  <label>Password</label><input id="password" type="password" autocomplete="current-password"
+    onkeydown="if (event.key === 'Enter') login()">
   <div class="row"><button class="primary" onclick="login()">Log in</button></div>
   <p class="hint">Same users as the API. ADMIN can register devices; every role can run them.</p>
 </section>
@@ -149,6 +150,10 @@ async function call(method, path, body) {
 }
 
 async function login() {
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.value.trim())) {
+    toast('Enter the full email address of an API user, e.g. admin@pod-iot.demo'); return;
+  }
+  if (!password.value) { toast('Enter the password'); return; }
   try {
     const r = await call('POST', '/sim/login', { email: email.value.trim(), password: password.value });
     token = r.accessToken; user = r.user;
