@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { LoggerModule } from 'nestjs-pino';
+import { AlertsModule } from './alerts/alerts.module';
 import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './auth/jwt-auth.guard';
 import { RolesGuard } from './auth/roles.guard';
@@ -32,6 +33,7 @@ import { UsersModule } from './users/users.module';
     DevicesModule,
     TelemetryModule,
     ReadingsModule,
+    AlertsModule,
   ],
   controllers: [HealthController],
   // Global guards run in this order: rate limit -> user authentication -> role check
