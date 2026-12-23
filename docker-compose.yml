@@ -31,7 +31,7 @@ services:
     build: { context: ., target: runtime }
     image: pod-iot-backend:latest
     <<: *app-env
-    command: ["sh", "-c", "npx prisma migrate deploy && node dist/database/seed.js"]
+    command: ["sh", "-c", "./node_modules/.bin/prisma migrate deploy && node dist/database/seed.js"]
     depends_on:
       db: { condition: service_healthy }
     restart: "no"

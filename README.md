@@ -5,7 +5,7 @@ Backend service for an IoT operations dashboard: it authenticates **users** and 
 **threshold** and **offline** alerts without duplicates, sends **alert notifications** (webhook, e-mail, SMS,
 WhatsApp) through a transactional outbox, and serves readings, alerts and summary metrics.
 
-**Stack:** Node.js 20 · TypeScript · NestJS 11 · PostgreSQL 16 · Prisma 5 · Jest + Supertest · Docker Compose · GitHub Actions
+**Stack:** Node.js 22 · TypeScript · NestJS 11 · PostgreSQL 16 · Prisma 5 · Jest + Supertest · Docker Compose · GitHub Actions
 
 [![CI](https://github.com/samuelongitcode/pod-iot-backend/actions/workflows/ci.yml/badge.svg)](https://github.com/samuelongitcode/pod-iot-backend/actions/workflows/ci.yml)
 
@@ -95,7 +95,7 @@ docker compose up -d db
 docker compose --profile test run --rm test      # 97 tests: unit + end-to-end
 ```
 
-Without Docker (Node 20 and a reachable PostgreSQL):
+Without Docker (Node 22 and a reachable PostgreSQL):
 
 ```bash
 npm ci
