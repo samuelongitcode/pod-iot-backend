@@ -10,6 +10,7 @@ import { AppThrottlerGuard } from './common/guards/app-throttler.guard';
 import { buildLoggerParams } from './common/logging/logger.config';
 import { AppConfigModule } from './config/config.module';
 import { APP_CONFIG, AppConfig } from './config/configuration';
+import { DashboardModule } from './dashboard/dashboard.module';
 import { DevicesModule } from './devices/devices.module';
 import { HealthController } from './health/health.controller';
 import { PrismaModule } from './prisma/prisma.module';
@@ -34,6 +35,7 @@ import { UsersModule } from './users/users.module';
     TelemetryModule,
     ReadingsModule,
     AlertsModule,
+    DashboardModule,
   ],
   controllers: [HealthController],
   // Global guards run in this order: rate limit -> user authentication -> role check
