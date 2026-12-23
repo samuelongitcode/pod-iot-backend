@@ -22,7 +22,7 @@ export function configureApp(app: INestApplication, config: AppConfig): void {
     prefix: '/admin',
     index: 'index.html',
     // no-cache: browsers and CDNs revalidate, so a new release is visible at once
-    setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache'),
+    setHeaders: (res: { setHeader(name: string, value: string): void }) => res.setHeader('Cache-Control', 'no-cache'),
   });
   app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/ready'] });
   app.useGlobalPipes(buildValidationPipe());

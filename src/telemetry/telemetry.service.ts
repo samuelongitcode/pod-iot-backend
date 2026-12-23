@@ -73,9 +73,7 @@ export class TelemetryService {
         if (idempotencyKey) {
           // Claims the key. A concurrent request with the same key blocks here until this
           // transaction ends, then fails with P2002 and is answered from the stored response.
-          ingestId = (
-            await tx.ingestRequest.create({ data: { deviceId: device.id, idempotencyKey, requestHash } })
-          ).id;
+          ingestId = (await tx.ingestRequest.create({ data: { deviceId: device.id, idempotencyKey, requestHash } })).id;
         }
 
         const inserted = valid.length

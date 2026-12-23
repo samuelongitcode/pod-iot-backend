@@ -18,7 +18,6 @@ export function buildValidationPipe(): ValidationPipe {
     forbidNonWhitelisted: true,
     transform: true,
     transformOptions: { enableImplicitConversion: false },
-    exceptionFactory: (errors) =>
-      new UnprocessableEntityException({ message: 'Validation failed', errors: flatten(errors) }),
+    exceptionFactory: (errors) => new UnprocessableEntityException({ message: 'Validation failed', errors: flatten(errors) }),
   });
 }

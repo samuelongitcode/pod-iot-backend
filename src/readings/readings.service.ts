@@ -43,10 +43,7 @@ export class ReadingsService {
       const op = desc ? 'lt' : 'gt';
       where.AND = [
         {
-          OR: [
-            { recordedAt: { [op]: new Date(c.t) } },
-            { recordedAt: new Date(c.t), id: { [op]: BigInt(c.id) } },
-          ],
+          OR: [{ recordedAt: { [op]: new Date(c.t) } }, { recordedAt: new Date(c.t), id: { [op]: BigInt(c.id) } }],
         },
       ];
     }

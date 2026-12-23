@@ -1,19 +1,9 @@
 import { ApiProperty, ApiPropertyOptional, OmitType, PartialType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
-import {
-  IsBoolean,
-  IsIn,
-  IsInt,
-  IsOptional,
-  IsString,
-  Matches,
-  Max,
-  MaxLength,
-  Min,
-  MinLength,
-} from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
 import { DEVICE_STATUSES, DeviceStatus } from '../device-status';
 import { IsSmallJsonObject } from './small-json.validator';
+import { toTrimmedUpper, toUpper } from '../../common/http/transforms';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
@@ -21,7 +11,7 @@ export const DEVICE_UID_PATTERN = /^[A-Z0-9][A-Z0-9_-]{2,63}$/;
 
 export class CreateDeviceDto {
   @ApiProperty({ example: 'POD-LOOP-004', description: 'Unique device identifier (upper-cased, A-Z 0-9 _ -)' })
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toUpperCase() : value))
+  @Transform(toTrimmedUpper)
   @IsString()
   @Matches(DEVICE_UID_PATTERN, { message: 'deviceId must be 3-64 characters: A-Z, 0-9, _ or -' })
   deviceId: string;
@@ -76,7 +66,7 @@ export class ListDevicesQuery {
 
   @ApiPropertyOptional({ enum: DEVICE_STATUSES })
   @IsOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.toUpperCase() : value))
+  @Transform(toUpper)
   @IsIn(DEVICE_STATUSES)
   status?: DeviceStatus;
 

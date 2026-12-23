@@ -20,7 +20,7 @@ describe('device status rule', () => {
     [300, 'STALE'],
     [301, 'OFFLINE'],
   ])('last seen %s s ago -> %s', (ago, expected) => {
-    expect(computeStatus(device(ago as number | null), factors, now)).toBe(expected);
+    expect(computeStatus(device(ago), factors, now)).toBe(expected);
   });
 
   it('disabled wins over everything', () => {
@@ -53,12 +53,9 @@ describe('telemetry envelope', () => {
     expect(e.readings).toEqual([{ parameter: 'ph', value: 7, unit: 'pH', recordedAt: 'x' }]);
   });
 
-  it.each([[null], [[]], [{ readings: 'x' }], [{ readings: [] }], [{ foo: 1 }], [{ readings: [1, 2, 3] }]])(
-    'rejects %j',
-    (body) => {
-      expect(() => parseEnvelope(body, 2)).toThrow();
-    },
-  );
+  it.each([[null], [[]], [{ readings: 'x' }], [{ readings: [] }], [{ foo: 1 }], [{ readings: [1, 2, 3] }]])('rejects %j', (body) => {
+    expect(() => parseEnvelope(body, 2)).toThrow();
+  });
 });
 
 describe('rule comparison', () => {

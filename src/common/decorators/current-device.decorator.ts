@@ -8,5 +8,5 @@ export interface AuthDevice {
 }
 
 export const CurrentDevice = createParamDecorator(
-  (_data: unknown, ctx: ExecutionContext): AuthDevice => ctx.switchToHttp().getRequest().device,
+  (_data: unknown, ctx: ExecutionContext): AuthDevice => ctx.switchToHttp().getRequest<{ device: AuthDevice }>().device,
 );

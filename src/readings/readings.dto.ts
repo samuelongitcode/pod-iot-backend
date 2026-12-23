@@ -1,11 +1,12 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import { IsIn, IsInt, IsISO8601, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { toTrimmedLower } from '../common/http/transforms';
 
 export class ReadingsQuery {
   @ApiPropertyOptional({ example: 'ph', description: 'Filter by parameter name' })
   @IsOptional()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
+  @Transform(toTrimmedLower)
   @IsString()
   @Matches(/^[a-z0-9_]{1,40}$/)
   parameter?: string;

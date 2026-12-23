@@ -2,9 +2,7 @@ import { Parameter } from '@prisma/client';
 import { PARAMETERS } from '../../src/telemetry/parameter-catalog';
 import { validateReading, ValidationRules } from '../../src/telemetry/reading-validator';
 
-const parameters = new Map<string, Parameter>(
-  PARAMETERS.map((p) => [p.name, { ...p, createdAt: new Date() }]),
-);
+const parameters = new Map<string, Parameter>(PARAMETERS.map((p) => [p.name, { ...p, createdAt: new Date() }]));
 const now = new Date('2026-12-23T12:00:00Z');
 const rules: ValidationRules = { now, maxFutureSkewSeconds: 300, lateAfterSeconds: 3600, maxAgeDays: 7 };
 const base = { parameter: 'ph', value: 7.2, unit: 'pH', recordedAt: '2026-12-23T11:59:00Z' };

@@ -1,11 +1,4 @@
-import {
-  ArgumentsHost,
-  Catch,
-  ExceptionFilter,
-  HttpException,
-  HttpStatus,
-  Logger,
-} from '@nestjs/common';
+import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { Request, Response } from 'express';
 
@@ -25,10 +18,7 @@ export class ProblemDetailsFilter implements ExceptionFilter {
 
     const { status, detail, errors } = this.describe(exception);
     if (status >= 500) {
-      this.logger.error(
-        { err: exception, requestId: req.id, path: req.path },
-        'Unhandled error',
-      );
+      this.logger.error({ err: exception, requestId: req.id, path: req.path }, 'Unhandled error');
     }
 
     res

@@ -24,11 +24,7 @@ const ALLOWED_FIELDS = new Set(['parameter', 'value', 'unit', 'recordedAt']);
 // ISO 8601 date-time WITH an explicit timezone (Z or +hh:mm). Local times are ambiguous -> rejected.
 const ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/;
 
-export function validateReading(
-  raw: unknown,
-  parameters: Map<string, Parameter>,
-  rules: ValidationRules,
-): ReadingResult {
+export function validateReading(raw: unknown, parameters: Map<string, Parameter>, rules: ValidationRules): ReadingResult {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
     return fail('reading must be an object');
   }

@@ -25,12 +25,12 @@ export function parseEnvelope(body: unknown, maxBatch: number): TelemetryEnvelop
     if (!Array.isArray(b.readings)) throw invalid('readings must be an array');
     if (b.readings.length === 0) throw invalid('readings must contain at least one reading');
     if (b.readings.length > maxBatch) throw invalid(`readings must contain at most ${maxBatch} readings`);
-    return { deviceId: b.deviceId as string | undefined, readings: b.readings };
+    return { deviceId: b.deviceId, readings: b.readings };
   }
 
   if ('parameter' in b) {
     const { deviceId, ...reading } = b;
-    return { deviceId: deviceId as string | undefined, readings: [reading] };
+    return { deviceId, readings: [reading] };
   }
 
   throw invalid('body must contain "readings" (batch) or a single reading');

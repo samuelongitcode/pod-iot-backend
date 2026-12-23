@@ -8,12 +8,12 @@ import { ThrottlerGuard } from '@nestjs/throttler';
  */
 @Injectable()
 export class AppThrottlerGuard extends ThrottlerGuard {
-  protected override async getTracker(req: Record<string, any>): Promise<string> {
+  protected override getTracker(req: { headers?: Record<string, unknown>; ip?: string; ips?: string[] }): Promise<string> {
     const key = req.headers?.['x-device-key'];
     if (typeof key === 'string') {
       const prefix = key.split('_')[2];
-      if (prefix) return `device:${prefix}`;
+      if (prefix) return Promise.resolve(`device:${prefix}`);
     }
-    return `ip:${req.ip}`;
+    return Promise.resolve(`ip:${req.ip ?? 'unknown'}`);
   }
 }

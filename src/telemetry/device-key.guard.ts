@@ -3,6 +3,7 @@ import { AuthDevice } from '../common/decorators/current-device.decorator';
 import { hmacHex, parseDeviceKey, safeEqualHex } from '../common/utils/crypto';
 import { APP_CONFIG, AppConfig } from '../config/configuration';
 import { PrismaService } from '../prisma/prisma.service';
+import { AppRequest } from '../common/http/app-request';
 
 /**
  * Device authentication for telemetry: header "X-Device-Key: pod_dk_<prefix>_<secret>".
@@ -22,7 +23,7 @@ export class DeviceKeyGuard implements CanActivate {
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
-    const req = context.switchToHttp().getRequest();
+    const req = context.switchToHttp().getRequest<AppRequest>();
     const header = req.headers['x-device-key'];
     if (typeof header !== 'string' || !header) throw new UnauthorizedException('Missing X-Device-Key header');
 
@@ -46,10 +47,7 @@ export class DeviceKeyGuard implements CanActivate {
 
     const pathDevice = String(req.params.deviceId ?? '').toUpperCase();
     if (pathDevice !== key.device.deviceUid) {
-      this.logger.warn(
-        { event: 'device_key_wrong_device', keyPrefix: parsed.prefix, pathDevice },
-        'Device key used for another device',
-      );
+      this.logger.warn({ event: 'device_key_wrong_device', keyPrefix: parsed.prefix, pathDevice }, 'Device key used for another device');
       throw new ForbiddenException('This key is not allowed to submit telemetry for this device');
     }
 

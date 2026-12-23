@@ -37,11 +37,7 @@ describe('Telemetry ingestion (e2e)', () => {
     });
 
     it('rejects a user JWT on the device endpoint (401)', async () => {
-      await ctx.http
-        .post('/api/v1/devices/POD-LOOP-001/telemetry')
-        .set('Authorization', `Bearer ${admin}`)
-        .send(batch())
-        .expect(401);
+      await ctx.http.post('/api/v1/devices/POD-LOOP-001/telemetry').set('Authorization', `Bearer ${admin}`).send(batch()).expect(401);
     });
 
     it("forbids a device from writing another device's telemetry (403)", async () => {
@@ -171,8 +167,12 @@ describe('Telemetry ingestion (e2e)', () => {
     });
 
     it('rejects reuse of an Idempotency-Key with a different body (409)', async () => {
-      await sendTelemetry(ctx, 'POD-LOOP-001', key, batch(minutesAgo(1))).set('Idempotency-Key', 'batch-0002').expect(200);
-      await sendTelemetry(ctx, 'POD-LOOP-001', key, batch(minutesAgo(2))).set('Idempotency-Key', 'batch-0002').expect(409);
+      await sendTelemetry(ctx, 'POD-LOOP-001', key, batch(minutesAgo(1)))
+        .set('Idempotency-Key', 'batch-0002')
+        .expect(200);
+      await sendTelemetry(ctx, 'POD-LOOP-001', key, batch(minutesAgo(2)))
+        .set('Idempotency-Key', 'batch-0002')
+        .expect(409);
     });
   });
 });

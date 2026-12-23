@@ -74,7 +74,10 @@ describe('Auth and devices (e2e)', () => {
     it('serves the dashboard page and its script without exposing data', async () => {
       const page = await ctx.http.get('/admin/').expect(200);
       expect(page.text).toContain('POD IoT Operations');
-      await ctx.http.get('/admin/app.js').expect(200).expect('Content-Type', /javascript/);
+      await ctx.http
+        .get('/admin/app.js')
+        .expect(200)
+        .expect('Content-Type', /javascript/);
       await ctx.http.get('/api/v1/devices').expect(401); // the page itself holds no data: every call needs a token
     });
   });

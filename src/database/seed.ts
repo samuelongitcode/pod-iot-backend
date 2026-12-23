@@ -1,3 +1,4 @@
+/* eslint-disable no-console -- command-line script: prints the seeded logins */
 /**
  * Repeatable local setup: safe to run many times (upserts / create-if-missing).
  * - supported parameters
@@ -59,9 +60,27 @@ async function seedDevices(): Promise<void> {
   const pepper = process.env.DEVICE_KEY_PEPPER;
   if (!pepper) throw new Error('DEVICE_KEY_PEPPER is required to create device keys');
   const devices = [
-    { deviceUid: 'POD-LOOP-001', name: 'Treatment loop 1', site: 'Lagos Plant A', location: 'Line 1 outlet', metadata: { model: 'PX-200', firmware: '1.4.2' } },
-    { deviceUid: 'POD-LOOP-002', name: 'Treatment loop 2', site: 'Lagos Plant A', location: 'Line 2 outlet', metadata: { model: 'PX-200', firmware: '1.4.2' } },
-    { deviceUid: 'POD-TANK-003', name: 'Storage tank 3', site: 'Abeokuta Depot', location: 'Tank 3', metadata: { model: 'TX-50', firmware: '2.0.1' } },
+    {
+      deviceUid: 'POD-LOOP-001',
+      name: 'Treatment loop 1',
+      site: 'Lagos Plant A',
+      location: 'Line 1 outlet',
+      metadata: { model: 'PX-200', firmware: '1.4.2' },
+    },
+    {
+      deviceUid: 'POD-LOOP-002',
+      name: 'Treatment loop 2',
+      site: 'Lagos Plant A',
+      location: 'Line 2 outlet',
+      metadata: { model: 'PX-200', firmware: '1.4.2' },
+    },
+    {
+      deviceUid: 'POD-TANK-003',
+      name: 'Storage tank 3',
+      site: 'Abeokuta Depot',
+      location: 'Tank 3',
+      metadata: { model: 'TX-50', firmware: '2.0.1' },
+    },
   ];
   for (const d of devices) {
     const existing = await prisma.device.findUnique({ where: { deviceUid: d.deviceUid } });
