@@ -18,7 +18,12 @@ export function configureApp(app: INestApplication, config: AppConfig): void {
     app.enableCors({ origin: config.corsOrigins, credentials: false });
   }
   // Operations dashboard: static browser client of this API (no server-side logic, same origin)
-  express.useStaticAssets(join(process.cwd(), 'public', 'admin'), { prefix: '/admin', index: 'index.html', maxAge: '5m' });
+  express.useStaticAssets(join(process.cwd(), 'public', 'admin'), {
+    prefix: '/admin',
+    index: 'index.html',
+    // no-cache: browsers and CDNs revalidate, so a new release is visible at once
+    setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache'),
+  });
   app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/ready'] });
   app.useGlobalPipes(buildValidationPipe());
   app.useGlobalFilters(new ProblemDetailsFilter());
