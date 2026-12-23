@@ -61,6 +61,10 @@ devices ─< ingest_requests         UNIQUE (device_id, idempotency_key) + reque
 parameters                         name, canonical unit, plausible min/max
 alert_rules  (global or per device) parameter, operator, threshold, severity
 devices ─< alerts >─ alert_rules   UNIQUE (device_id, dedup_key) WHERE status IN (OPEN, ACKNOWLEDGED)
+notification_channels              type WEBHOOK|EMAIL|SMS|WHATSAPP, target, min_severity, notify_resolved
+alerts ─< notification_outbox >─ notification_channels
+                                   UNIQUE (alert_id, channel_id, event); status PENDING|SENDING|SENT|FAILED,
+                                   attempts, next_attempt_at, locked_until (lease), payload snapshot
 ```
 
 Indexes follow the query patterns:
@@ -73,6 +77,8 @@ Indexes follow the query patterns:
 | one open alert per device/rule | partial unique `(device_id, dedup_key) WHERE status IN ('OPEN','ACKNOWLEDGED')` |
 | alert list filters | `(status, severity, opened_at DESC)`, `(device_id, status)` |
 | device key lookup | `UNIQUE (prefix)` |
+| notification dispatcher queue | partial `(next_attempt_at) WHERE status IN ('PENDING','SENDING')` |
+| delivery log | `(status, created_at DESC)`, `(channel_id)` |
 
 CHECK constraints guard what the application also validates (defence in depth): device id format, reporting
 interval range, finite reading values, lower-case emails, `min < max` for parameters.

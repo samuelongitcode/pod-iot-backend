@@ -15,7 +15,10 @@ WhatsApp) through a transactional outbox, and serves readings, alerts and summar
 | [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) | Security choices, data model, failure handling, first production changes, follow-up questions |
 | [docs/postman_collection.json](docs/postman_collection.json) | Postman collection (login stores the token automatically) |
 | `/docs` on a running server | Swagger UI / OpenAPI generated from the code |
-| `/admin` on a running server | Operations dashboard: sign in, devices, keys, readings, alerts, rules, users |
+| `/admin` on a running server | Operations dashboard: sign in, devices, keys, readings, alerts, rules, notifications, users |
+| [scripts/setup.sh](scripts/setup.sh) | One-command installation (random secrets, build, start, print logins) |
+| [.github/workflows/ci.yml](.github/workflows/ci.yml) | CI: format, lint, type check, audit, tests, image build + vulnerability scan |
+| [deploy/](deploy/auto-deploy.sh) | Pull-based CD: the server deploys `main` only after CI passed, with rollback |
 | [scripts/demo.sh](scripts/demo.sh) | curl walkthrough of every feature |
 | [device-simulator/](device-simulator/README.md) | Python web app that plays the devices (separate client of the API) |
 
@@ -65,14 +68,14 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-This starts four services:
+This starts five services:
 
 | Service | Role |
 |---|---|
 | `db` | PostgreSQL 16 (not published on the host) |
 | `migrate` | one-shot: `prisma migrate deploy` + idempotent seed, then exits |
 | `api` | HTTP API on `127.0.0.1:${API_PORT}` (default 8780) |
-| `worker` | alert evaluator, offline sweeper, housekeeping |
+| `worker` | alert evaluator, offline sweeper, notification dispatcher, housekeeping |
 | `simulator` | device simulator page on `127.0.0.1:${SIMULATOR_PORT}` (default 8781) |
 
 - API: `http://localhost:8780/api/v1` · Swagger: `http://localhost:8780/docs` · dashboard: `http://localhost:8780/admin` · health: `/health`, `/health/ready`

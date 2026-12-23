@@ -397,6 +397,20 @@ X-POD-Signature: sha256=<hex HMAC-SHA256(signingSecret, "<timestamp>.<raw body>"
 
 Any 2xx = delivered. 408, 429 and 5xx are retried; other 4xx fail at once.
 
+Verifying a webhook on the receiver (Node.js example):
+
+```js
+const crypto = require('node:crypto');
+function verify(rawBody, headers, secret) {
+  const ts = headers['x-pod-timestamp'];
+  if (Math.abs(Date.now() / 1000 - Number(ts)) > 300) return false;          // reject old replays
+  const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(`${ts}.${rawBody}`).digest('hex');
+  const given = String(headers['x-pod-signature'] ?? '');
+  return given.length === expected.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expected));
+}
+// then drop duplicates by headers['x-pod-delivery'] (delivery is at-least-once)
+```
+
 ## Dashboard
 
 ### GET /dashboard/summary

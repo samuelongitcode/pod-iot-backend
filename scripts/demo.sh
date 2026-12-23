@@ -78,3 +78,7 @@ curl -s "$API/alerts?deviceId=$DEVICE" "${AUTH[@]}" | jq '.data[] | {type, sever
 
 step "13. Dashboard summary"
 curl -s "$API/dashboard/summary" "${AUTH[@]}" | jq '{devices, alerts}'
+
+step "14. Notification channels (which providers are configured) and the delivery log (outbox)"
+curl -s "$API/notifications/channels" "${AUTH[@]}" | jq '{providers, channels: [.data[] | {name, type, minSeverity, isActive, counts}]}'
+curl -s "$API/notifications?limit=5" "${AUTH[@]}" | jq '{total: .meta.total, latest: [.data[] | {event, status, attempts, channel: .channel.name, lastError}]}'

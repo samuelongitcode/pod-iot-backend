@@ -1,4 +1,6 @@
-# Single-server setup: PostgreSQL + one-shot migration/seed + API + alert worker.
+# Single-server setup: PostgreSQL + one-shot migration/seed + API + worker + device simulator.
+#   ./scripts/setup.sh          (easiest: creates .env with random secrets and starts everything)
+# or by hand:
 #   cp .env.example .env        (replace every placeholder)
 #   docker compose up -d --build
 #   docker compose --profile test run --rm test     (automated tests, separate database)

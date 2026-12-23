@@ -36,6 +36,10 @@
     {
       "key": "alertId",
       "value": ""
+    },
+    {
+      "key": "channelId",
+      "value": ""
     }
   ],
   "item": [
@@ -491,7 +495,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"deviceId\": \"{{deviceId}}\",\n  \"readings\": [\n    {\n      \"parameter\": \"ph\",\n      \"value\": 7.2,\n      \"unit\": \"pH\",\n      \"recordedAt\": \"{{$isoTimestamp}}\"\n    },\n    {\n      \"parameter\": \"temperature\",\n      \"value\": 28.4,\n      \"unit\": \"°C\",\n      \"recordedAt\": \"{{$isoTimestamp}}\"\n    }\n  ]\n}",
+              "raw": "{\n  \"deviceId\": \"{{deviceId}}\",\n  \"readings\": [\n    {\n      \"parameter\": \"ph\",\n      \"value\": 7.2,\n      \"unit\": \"pH\",\n      \"recordedAt\": \"{{$isoTimestamp}}\"\n    },\n    {\n      \"parameter\": \"temperature\",\n      \"value\": 28.4,\n      \"unit\": \"\u00b0C\",\n      \"recordedAt\": \"{{$isoTimestamp}}\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -859,6 +863,217 @@
                 "v1",
                 "dashboard",
                 "summary"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Notifications (admin)",
+      "item": [
+        {
+          "name": "List channels + providers",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications/channels",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications",
+                "channels"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create webhook channel",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications/channels",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications",
+                "channels"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Ops webhook\",\n  \"type\": \"WEBHOOK\",\n  \"target\": \"https://webhook.site/your-id\",\n  \"minSeverity\": \"WARNING\",\n  \"notifyResolved\": true\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) { pm.collectionVariables.set('channelId', pm.response.json().id); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Send test message",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications/channels/{{channelId}}/test",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications",
+                "channels",
+                "{{channelId}}",
+                "test"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Disable channel",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications/channels/{{channelId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications",
+                "channels",
+                "{{channelId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"isActive\": false\n}"
+            }
+          }
+        },
+        {
+          "name": "Webhook signing secret",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications/channels/{{channelId}}/secret",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications",
+                "channels",
+                "{{channelId}}",
+                "secret"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delivery log",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications?limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Delete channel",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{accessToken}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications/channels/{{channelId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "notifications",
+                "channels",
+                "{{channelId}}"
               ]
             }
           }
