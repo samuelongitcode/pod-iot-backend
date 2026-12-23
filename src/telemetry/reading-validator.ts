@@ -60,7 +60,9 @@ export function validateReading(
     return fail('recordedAt must be an ISO 8601 timestamp with timezone, e.g. 2026-12-23T06:30:00Z');
   }
   const recordedAt = new Date(r.recordedAt);
-  if (Number.isNaN(recordedAt.getTime())) return fail('recordedAt is not a valid date');
+  if (Number.isNaN(recordedAt.getTime()) || !isRealCalendarTime(r.recordedAt)) {
+    return fail('recordedAt is not a valid date');
+  }
   const nowMs = rules.now.getTime();
   if (recordedAt.getTime() > nowMs + rules.maxFutureSkewSeconds * 1000) {
     return fail(`recordedAt is more than ${rules.maxFutureSkewSeconds}s in the future (device clock?)`);
@@ -79,6 +81,13 @@ export function validateReading(
       isLate: recordedAt.getTime() < nowMs - rules.lateAfterSeconds * 1000,
     },
   };
+}
+
+/** JavaScript rolls impossible dates over (Feb 30 -> Mar 2); reject them instead. */
+function isRealCalendarTime(iso: string): boolean {
+  const [y, mo, d, h, mi, sec] = iso.match(/\d+/g)!.slice(0, 6).map(Number);
+  const daysInMonth = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+  return mo >= 1 && mo <= 12 && d >= 1 && d <= daysInMonth && h <= 23 && mi <= 59 && (sec ?? 0) <= 59;
 }
 
 function fail(reason: string): ReadingResult {
