@@ -1,0 +1,35 @@
+import { INestApplication } from '@nestjs/common';
+import { NestExpressApplication } from '@nestjs/platform-express';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import helmet from 'helmet';
+import { ProblemDetailsFilter } from './common/filters/problem-details.filter';
+import { buildValidationPipe } from './common/pipes/validation';
+import { AppConfig } from './config/configuration';
+
+/** HTTP setup shared by main.ts and the e2e tests, so tests run the same pipeline as production. */
+export function configureApp(app: INestApplication, config: AppConfig): void {
+  const express = app as NestExpressApplication;
+  express.set('trust proxy', config.trustProxy);
+  express.disable('x-powered-by');
+  express.useBodyParser('json', { limit: '256kb' });
+  app.use(helmet());
+  if (config.corsOrigins.length) {
+    app.enableCors({ origin: config.corsOrigins, credentials: false });
+  }
+  app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/ready'] });
+  app.useGlobalPipes(buildValidationPipe());
+  app.useGlobalFilters(new ProblemDetailsFilter());
+  app.enableShutdownHooks();
+
+  const doc = new DocumentBuilder()
+    .setTitle('POD IoT Operations API')
+    .setDescription(
+      'Devices, telemetry ingestion, readings, alerts and dashboard summary. ' +
+        'Dashboard users authenticate with a Bearer access token; devices with the X-Device-Key header.',
+    )
+    .setVersion('1.0.0')
+    .addBearerAuth()
+    .addApiKey({ type: 'apiKey', in: 'header', name: 'X-Device-Key' }, 'device-key')
+    .build();
+  SwaggerModule.setup('docs', app, SwaggerModule.createDocument(app, doc));
+}
