@@ -19,5 +19,5 @@
     "noFallthroughCasesInSwitch": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src/**/*", "prisma/**/*.ts", "test/**/*"]
+  "include": ["src/**/*", "test/**/*"]
 }

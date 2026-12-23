@@ -1,0 +1,245 @@
+// POD IoT operations platform - data model.
+// Tables and columns are snake_case in PostgreSQL; Prisma exposes them in camelCase.
+// Constraints that Prisma cannot express (partial indexes, CHECKs) are added in the SQL migration.
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN // manage devices, keys, users, rules
+  OPERATOR // acknowledge/resolve alerts, read everything
+  VIEWER // read only
+}
+
+enum AlertType {
+  THRESHOLD
+  OFFLINE
+}
+
+enum AlertSeverity {
+  INFO
+  WARNING
+  CRITICAL
+}
+
+enum AlertStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+}
+
+enum ComparisonOperator {
+  GT
+  GTE
+  LT
+  LTE
+}
+
+// ---------- dashboard users ----------
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique @db.VarChar(254) // stored lower-case
+  passwordHash String   @map("password_hash") // argon2id, never the password
+  role         Role     @default(VIEWER)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  refreshTokens RefreshToken[]
+
+  @@map("users")
+}
+
+// Opaque refresh tokens, stored as SHA-256 hashes. Rotated on every use;
+// all tokens of one login share a family so reuse of a rotated token revokes the whole family.
+model RefreshToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  familyId   String    @map("family_id") @db.Uuid
+  tokenHash  String    @unique @map("token_hash") @db.Char(64)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
+  replacedBy String?   @map("replaced_by") @db.Uuid
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+  @@map("refresh_tokens")
+}
+
+// ---------- devices ----------
+
+model Device {
+  id                   String    @id @default(uuid()) @db.Uuid
+  deviceUid            String    @unique @map("device_uid") @db.VarChar(64) // e.g. POD-LOOP-001, normalised upper-case
+  name                 String    @db.VarChar(120)
+  site                 String    @db.VarChar(120)
+  location             String?   @db.VarChar(200)
+  metadata             Json      @default("{}")
+  reportingIntervalSec Int       @default(60) @map("reporting_interval_sec") // expected seconds between reports
+  isActive             Boolean   @default(true) @map("is_active")
+  lastSeenAt           DateTime? @map("last_seen_at") @db.Timestamptz(3) // SERVER receive time of the last telemetry request
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  keys        DeviceKey[]
+  readings    Reading[]
+  quarantined QuarantinedReading[]
+  alerts      Alert[]
+  rules       AlertRule[]
+  ingests     IngestRequest[]
+
+  @@index([site])
+  @@index([lastSeenAt])
+  @@map("devices")
+}
+
+// Device API keys: "pod_dk_<prefix>_<secret>". Only the prefix (lookup) and
+// HMAC-SHA256(secret, pepper) are stored. Several keys per device allow rotation with overlap.
+model DeviceKey {
+  id         String    @id @default(uuid()) @db.Uuid
+  deviceId   String    @map("device_id") @db.Uuid
+  prefix     String    @unique @db.VarChar(16)
+  keyHash    String    @map("key_hash") @db.Char(64)
+  expiresAt  DateTime? @map("expires_at") @db.Timestamptz(3) // set when rotated (grace period)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
+  lastUsedAt DateTime? @map("last_used_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([deviceId])
+  @@map("device_keys")
+}
+
+// ---------- telemetry ----------
+
+// Supported parameters and their canonical unit + plausible range.
+// Readings outside the range are quarantined (sensor fault), not alerted.
+model Parameter {
+  name          String   @id @db.VarChar(40) // e.g. ph, temperature
+  displayName   String   @map("display_name") @db.VarChar(80)
+  canonicalUnit String   @map("canonical_unit") @db.VarChar(16)
+  minValue      Float    @map("min_value")
+  maxValue      Float    @map("max_value")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("parameters")
+}
+
+// One row per accepted reading. (device, parameter, recorded_at) is unique: a resent
+// reading is a duplicate and is skipped (ON CONFLICT DO NOTHING).
+model Reading {
+  id         BigInt   @id @default(autoincrement())
+  deviceId   String   @map("device_id") @db.Uuid
+  parameter  String   @db.VarChar(40)
+  value      Float
+  unit       String   @db.VarChar(16) // canonical unit after normalisation
+  recordedAt DateTime @map("recorded_at") @db.Timestamptz(3) // device clock (UTC)
+  receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz(3) // server clock
+  isLate     Boolean  @default(false) @map("is_late")
+  batchId    String   @map("batch_id") @db.Uuid
+  // false until the alert worker evaluated it (work queue; see partial index in migration)
+  evaluated  Boolean  @default(false)
+
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([deviceId, parameter, recordedAt], map: "readings_device_parameter_recorded_key")
+  @@index([deviceId, recordedAt(sort: Desc)], map: "readings_device_recorded_idx")
+  @@map("readings")
+}
+
+// Readings that failed validation are kept (never silently dropped) with the reason.
+model QuarantinedReading {
+  id         BigInt   @id @default(autoincrement())
+  deviceId   String   @map("device_id") @db.Uuid
+  batchId    String   @map("batch_id") @db.Uuid
+  payload    Json // the raw reading as sent (no credentials)
+  reason     String   @db.VarChar(200)
+  receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz(3)
+
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@index([deviceId, receivedAt(sort: Desc)])
+  @@map("quarantined_readings")
+}
+
+// Idempotency records for telemetry requests that carry an Idempotency-Key header.
+// A retry with the same key and body gets the stored response; a different body gets 409.
+model IngestRequest {
+  id             String   @id @default(uuid()) @db.Uuid
+  deviceId       String   @map("device_id") @db.Uuid
+  idempotencyKey String   @map("idempotency_key") @db.VarChar(100)
+  requestHash    String   @map("request_hash") @db.Char(64)
+  statusCode     Int?     @map("status_code")
+  responseBody   Json?    @map("response_body")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  device Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([deviceId, idempotencyKey])
+  @@index([createdAt])
+  @@map("ingest_requests")
+}
+
+// ---------- alerts ----------
+
+// Threshold rule for a parameter, global (deviceId null) or for one device.
+model AlertRule {
+  id        String             @id @default(uuid()) @db.Uuid
+  name      String             @db.VarChar(120)
+  parameter String             @db.VarChar(40)
+  deviceId  String?            @map("device_id") @db.Uuid
+  operator  ComparisonOperator
+  threshold Float
+  severity  AlertSeverity      @default(WARNING)
+  isActive  Boolean            @default(true) @map("is_active")
+  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  device Device? @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  alerts Alert[]
+
+  @@index([parameter, isActive])
+  @@map("alert_rules")
+}
+
+// At most ONE unresolved alert per (device, dedup_key) - enforced by a partial unique index.
+// dedup_key = "threshold:<ruleId>" or "offline". Repeated breaches bump trigger_count instead
+// of creating new rows.
+model Alert {
+  id              String        @id @default(uuid()) @db.Uuid
+  deviceId        String        @map("device_id") @db.Uuid
+  ruleId          String?       @map("rule_id") @db.Uuid
+  type            AlertType
+  dedupKey        String        @map("dedup_key") @db.VarChar(80)
+  parameter       String?       @db.VarChar(40)
+  severity        AlertSeverity
+  status          AlertStatus   @default(OPEN)
+  message         String        @db.VarChar(300)
+  triggerValue    Float?        @map("trigger_value")
+  triggerCount    Int           @default(1) @map("trigger_count")
+  okStreak        Int           @default(0) @map("ok_streak") // consecutive in-range readings (hysteresis)
+  openedAt        DateTime      @default(now()) @map("opened_at") @db.Timestamptz(3)
+  lastTriggeredAt DateTime      @default(now()) @map("last_triggered_at") @db.Timestamptz(3)
+  acknowledgedAt  DateTime?     @map("acknowledged_at") @db.Timestamptz(3)
+  acknowledgedBy  String?       @map("acknowledged_by") @db.Uuid
+  resolvedAt      DateTime?     @map("resolved_at") @db.Timestamptz(3)
+  resolvedReason  String?       @map("resolved_reason") @db.VarChar(120)
+
+  device Device     @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  rule   AlertRule? @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+
+  @@index([status, severity, openedAt(sort: Desc)])
+  @@index([deviceId, status])
+  @@map("alerts")
+}
