@@ -3,6 +3,7 @@ import { SchedulerRegistry } from '@nestjs/schedule';
 import { AlertEvaluatorService } from '../alerts/alert-evaluator.service';
 import { OfflineMonitorService } from '../alerts/offline-monitor.service';
 import { APP_CONFIG, AppConfig } from '../config/configuration';
+import { NotificationDispatcherService } from '../notifications/notification-dispatcher.service';
 
 /**
  * The scheduled process. Runs as its own container/process (not inside the API) so slow alerting
@@ -18,6 +19,7 @@ export class AlertsWorker implements OnApplicationBootstrap, OnApplicationShutdo
   constructor(
     private readonly evaluator: AlertEvaluatorService,
     private readonly offline: OfflineMonitorService,
+    private readonly dispatcher: NotificationDispatcherService,
     private readonly scheduler: SchedulerRegistry,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
@@ -30,8 +32,16 @@ export class AlertsWorker implements OnApplicationBootstrap, OnApplicationShutdo
       }
     });
     this.every('offline-sweep', this.config.alerts.offlineSweepIntervalMs, () => this.offline.sweep());
+    this.every('notification-dispatch', this.config.notifications.dispatchIntervalMs, async () => {
+      for (let i = 0; i < 10 && !this.stopping; i++) {
+        if ((await this.dispatcher.dispatchDue()) === 0) break;
+      }
+    });
     this.every('cleanup', 3_600_000, () => this.offline.cleanup());
-    this.logger.log({ evalIntervalMs: this.config.alerts.evalIntervalMs, offlineSweepIntervalMs: this.config.alerts.offlineSweepIntervalMs }, 'Alert worker started');
+    this.logger.log(
+      { evalIntervalMs: this.config.alerts.evalIntervalMs, offlineSweepIntervalMs: this.config.alerts.offlineSweepIntervalMs },
+      'Alert worker started',
+    );
   }
 
   onApplicationShutdown(): void {
@@ -50,7 +60,10 @@ export class AlertsWorker implements OnApplicationBootstrap, OnApplicationShutdo
         this.running.delete(name);
       }
     };
-    this.scheduler.addInterval(name, setInterval(run, ms));
+    this.scheduler.addInterval(
+      name,
+      setInterval(() => void run(), ms),
+    );
     void run(); // first run immediately
   }
 }

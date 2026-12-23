@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { AuthUser } from '../common/decorators/current-user.decorator';
+import { NotificationOutboxService } from '../notifications/notification-outbox.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateAlertRuleDto, ListAlertsQuery } from './dto/alerts.dto';
 
@@ -24,7 +25,10 @@ const ALERT_SELECT = {
 
 @Injectable()
 export class AlertsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly outbox: NotificationOutboxService,
+  ) {}
 
   async list(q: ListAlertsQuery) {
     const where: Prisma.AlertWhereInput = {
@@ -66,9 +70,13 @@ export class AlertsService {
 
   /** Manual resolve. If the condition persists the worker opens a NEW alert on the next breach. */
   async resolve(id: string, user: AuthUser) {
-    const { count } = await this.prisma.alert.updateMany({
-      where: { id, status: { in: ['OPEN', 'ACKNOWLEDGED'] } },
-      data: { status: 'RESOLVED', resolvedAt: new Date(), resolvedReason: `resolved by ${user.email}`.slice(0, 120) },
+    const count = await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.alert.updateMany({
+        where: { id, status: { in: ['OPEN', 'ACKNOWLEDGED'] } },
+        data: { status: 'RESOLVED', resolvedAt: new Date(), resolvedReason: `resolved by ${user.email}`.slice(0, 120) },
+      });
+      if (count) await this.outbox.enqueueForAlerts(tx, [id], 'RESOLVED');
+      return count;
     });
     if (!count) await this.explainStateConflict(id, 'resolved');
     return this.get(id);

@@ -33,6 +33,17 @@ export interface AppConfig {
     offlineSweepIntervalMs: number;
     resolveAfterOkReadings: number;
   };
+  notifications: {
+    /** HMAC key from which every webhook channel's signing secret is derived. */
+    signingKey: string;
+    dispatchIntervalMs: number;
+    maxAttempts: number;
+    /** Allows http:// and private-network webhook URLs (tests and local development only). */
+    allowInsecureWebhooks: boolean;
+    smtpUrl?: string;
+    smtpFrom?: string;
+    twilio?: { accountSid: string; authToken: string; smsFrom?: string; whatsappFrom?: string };
+  };
   rateLimit: {
     defaultPerMin: number;
     loginPerMin: number;
@@ -56,6 +67,18 @@ function secret(name: string): string {
     throw new Error(`Config ${name} must be set to a random value of at least 32 characters`);
   }
   return value;
+}
+
+function optional(name: string): string | undefined {
+  const value = process.env[name]?.trim();
+  return value ? value : undefined;
+}
+
+function twilioConfig(): AppConfig['notifications']['twilio'] {
+  const accountSid = optional('TWILIO_ACCOUNT_SID');
+  const authToken = optional('TWILIO_AUTH_TOKEN');
+  if (!accountSid || !authToken) return undefined;
+  return { accountSid, authToken, smsFrom: optional('TWILIO_SMS_FROM'), whatsappFrom: optional('TWILIO_WHATSAPP_FROM') };
 }
 
 function required(name: string): string {
@@ -99,6 +122,15 @@ export function loadConfig(): AppConfig {
       evalIntervalMs: int('ALERT_EVAL_INTERVAL_MS', 10000, 1000),
       offlineSweepIntervalMs: int('OFFLINE_SWEEP_INTERVAL_MS', 30000, 1000),
       resolveAfterOkReadings: int('ALERT_RESOLVE_AFTER_OK_READINGS', 2, 1),
+    },
+    notifications: {
+      signingKey: secret('NOTIFY_SIGNING_KEY'),
+      dispatchIntervalMs: int('NOTIFY_DISPATCH_INTERVAL_MS', 5000, 500),
+      maxAttempts: int('NOTIFY_MAX_ATTEMPTS', 8, 1),
+      allowInsecureWebhooks: process.env.NOTIFY_ALLOW_INSECURE_WEBHOOKS === 'true',
+      smtpUrl: optional('SMTP_URL'),
+      smtpFrom: optional('SMTP_FROM'),
+      twilio: twilioConfig(),
     },
     rateLimit: {
       defaultPerMin: int('RATE_LIMIT_DEFAULT_PER_MIN', 120, 1),

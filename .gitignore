@@ -7,3 +7,6 @@ coverage/
 !.env.example
 *.log
 *.tsbuildinfo
+.setup-credentials
+.deploy-skip-*
+.deploy-failed-*

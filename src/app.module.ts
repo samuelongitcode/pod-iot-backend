@@ -10,6 +10,7 @@ import { AppThrottlerGuard } from './common/guards/app-throttler.guard';
 import { buildLoggerParams } from './common/logging/logger.config';
 import { AppConfigModule } from './config/config.module';
 import { APP_CONFIG, AppConfig } from './config/configuration';
+import { NotificationsModule } from './notifications/notifications.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { DevicesModule } from './devices/devices.module';
 import { HealthController } from './health/health.controller';
@@ -24,9 +25,7 @@ import { UsersModule } from './users/users.module';
     LoggerModule.forRootAsync({ inject: [APP_CONFIG], useFactory: buildLoggerParams }),
     ThrottlerModule.forRootAsync({
       inject: [APP_CONFIG],
-      useFactory: (config: AppConfig) => [
-        { name: 'default', ttl: 60_000, limit: config.rateLimit.defaultPerMin },
-      ],
+      useFactory: (config: AppConfig) => [{ name: 'default', ttl: 60_000, limit: config.rateLimit.defaultPerMin }],
     }),
     PrismaModule,
     AuthModule,
@@ -36,6 +35,7 @@ import { UsersModule } from './users/users.module';
     ReadingsModule,
     AlertsModule,
     DashboardModule,
+    NotificationsModule,
   ],
   controllers: [HealthController],
   // Global guards run in this order: rate limit -> user authentication -> role check

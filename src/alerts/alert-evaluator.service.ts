@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AlertRule, Prisma } from '@prisma/client';
 import { APP_CONFIG, AppConfig } from '../config/configuration';
+import { NotificationOutboxService } from '../notifications/notification-outbox.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { isBreached, OPERATOR_SYMBOL } from './rule-compare';
 
@@ -33,6 +34,7 @@ interface OpenAlert {
  * - hysteresis: an alert resolves only after N consecutive in-range readings (no flapping).
  * - late readings (older than TELEMETRY_LATE_AFTER_SECONDS) are stored but do not open or resolve
  *   alerts: they describe the past, not the current state of the device.
+ * - notifications for opened/resolved alerts are queued in the outbox in the SAME transaction.
  */
 @Injectable()
 export class AlertEvaluatorService {
@@ -40,6 +42,7 @@ export class AlertEvaluatorService {
 
   constructor(
     private readonly prisma: PrismaService,
+    private readonly outbox: NotificationOutboxService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -78,22 +81,26 @@ export class AlertEvaluatorService {
         );
 
         // per device in time order, so "back in range" follows the breach it resolves
-        readings.sort((a, b) =>
-          a.deviceId === b.deviceId ? a.recordedAt.getTime() - b.recordedAt.getTime() : a.deviceId.localeCompare(b.deviceId),
-        );
+        readings.sort((a, b) => (a.deviceId === b.deviceId ? a.recordedAt.getTime() - b.recordedAt.getTime() : a.deviceId.localeCompare(b.deviceId)));
 
-        let opened = 0;
-        let resolved = 0;
+        const openedIds: string[] = [];
+        const resolvedIds: string[] = [];
         for (const reading of readings) {
           if (reading.isLate) continue;
           for (const rule of rules) {
             if (rule.parameter !== reading.parameter) continue;
             if (rule.deviceId && rule.deviceId !== reading.deviceId) continue;
             const result = await this.apply(tx, reading, rule, open);
-            if (result === 'opened') opened++;
-            if (result === 'resolved') resolved++;
+            if (result.change === 'opened') openedIds.push(result.alertId);
+            if (result.change === 'resolved') resolvedIds.push(result.alertId);
           }
         }
+        const opened = openedIds.length;
+        const resolved = resolvedIds.length;
+
+        // same transaction: an alert and its notifications commit (or roll back) together
+        await this.outbox.enqueueForAlerts(tx, openedIds, 'OPENED');
+        await this.outbox.enqueueForAlerts(tx, resolvedIds, 'RESOLVED');
 
         await tx.reading.updateMany({
           where: { id: { in: readings.map((r) => r.id) } },
@@ -114,7 +121,7 @@ export class AlertEvaluatorService {
     reading: PendingReading,
     rule: AlertRule,
     open: Map<string, OpenAlert>,
-  ): Promise<'opened' | 'updated' | 'resolved' | 'none'> {
+  ): Promise<{ change: 'opened' | 'updated' | 'resolved' | 'none'; alertId: string }> {
     const dedupKey = `threshold:${rule.id}`;
     const mapKey = `${reading.deviceId}|${dedupKey}`;
     const existing = open.get(mapKey);
@@ -131,7 +138,7 @@ export class AlertEvaluatorService {
           },
         });
         existing.okStreak = 0;
-        return 'updated';
+        return { change: 'updated', alertId: existing.id };
       }
       const alert = await tx.alert.create({
         data: {
@@ -148,10 +155,10 @@ export class AlertEvaluatorService {
         },
       });
       open.set(mapKey, { id: alert.id, okStreak: 0 });
-      return 'opened';
+      return { change: 'opened', alertId: alert.id };
     }
 
-    if (!existing) return 'none';
+    if (!existing) return { change: 'none', alertId: '' };
     existing.okStreak++;
     if (existing.okStreak >= this.config.alerts.resolveAfterOkReadings) {
       await tx.alert.update({
@@ -164,9 +171,9 @@ export class AlertEvaluatorService {
         },
       });
       open.delete(mapKey);
-      return 'resolved';
+      return { change: 'resolved', alertId: existing.id };
     }
     await tx.alert.update({ where: { id: existing.id }, data: { okStreak: existing.okStreak } });
-    return 'updated';
+    return { change: 'updated', alertId: existing.id };
   }
 }

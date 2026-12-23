@@ -2,9 +2,12 @@
 
 Backend service for an IoT operations dashboard: it authenticates **users** and **devices**, ingests telemetry
 (single readings or batches), validates and stores it, derives device online/offline status, raises
-**threshold** and **offline** alerts without duplicates, and serves readings, alerts and summary metrics.
+**threshold** and **offline** alerts without duplicates, sends **alert notifications** (webhook, e-mail, SMS,
+WhatsApp) through a transactional outbox, and serves readings, alerts and summary metrics.
 
-**Stack:** Node.js 20 · TypeScript · NestJS 10 · PostgreSQL 16 · Prisma 5 · Jest + Supertest · Docker Compose
+**Stack:** Node.js 20 · TypeScript · NestJS 11 · PostgreSQL 16 · Prisma 5 · Jest + Supertest · Docker Compose · GitHub Actions
+
+[![CI](https://github.com/samuelongitcode/pod-iot-backend/actions/workflows/ci.yml/badge.svg)](https://github.com/samuelongitcode/pod-iot-backend/actions/workflows/ci.yml)
 
 | Document | Content |
 |---|---|
@@ -18,9 +21,42 @@ Backend service for an IoT operations dashboard: it authenticates **users** and 
 
 ---
 
-## Quick start (Docker)
+## Installation (one command)
 
-Requirements: Docker with Compose v2.
+Requirements: a Linux or macOS machine (or WSL2) with **Docker + Docker Compose v2**, `git` and `curl`.
+
+```bash
+git clone https://github.com/samuelongitcode/pod-iot-backend.git
+cd pod-iot-backend
+./scripts/setup.sh            # add --test to also run the 97 automated tests, --demo for the API walkthrough
+```
+
+The script:
+
+1. checks Docker is installed and running;
+2. on the first run creates `.env` from `.env.example` with **random secrets and passwords** (mode 600);
+3. builds the images and starts PostgreSQL, the migrations + seed, the API, the worker and the device simulator;
+4. waits until `/health/ready` answers and prints the URLs and the three logins (also saved in
+   `.setup-credentials`, readable only by you).
+
+```
+POD IoT is running.
+  Dashboard        http://localhost:8780/admin
+  API (Swagger)    http://localhost:8780/docs
+  API base URL     http://localhost:8780/api/v1
+  Device simulator http://localhost:8781
+Logins: ADMIN admin@example.com <random> · OPERATOR … · VIEWER …
+```
+
+Options: `ADMIN_EMAIL=you@company.com ./scripts/setup.sh` chooses the admin login; `API_PORT=9000 SIMULATOR_PORT=9001`
+other host ports (first run). Running it again is safe: `.env`, passwords and data are kept, only new migrations run.
+Stop with `docker compose down` (data stays in the `pgdata` volume); remove everything with `docker compose down -v`.
+
+Next steps: open the dashboard → **Devices → Register device** (the device key is shown once), or open the simulator
+to create virtual devices that send telemetry. Ports are bound to `127.0.0.1`; put a reverse proxy / tunnel with
+TLS in front to expose them.
+
+### Manual installation (Docker, without the script)
 
 ```bash
 cp .env.example .env
@@ -56,7 +92,7 @@ constraints, `ON CONFLICT` and partial indexes are part of the behaviour under t
 
 ```bash
 docker compose up -d db
-docker compose --profile test run --rm test      # 82 tests: unit + end-to-end
+docker compose --profile test run --rm test      # 97 tests: unit + end-to-end
 ```
 
 Without Docker (Node 20 and a reachable PostgreSQL):
@@ -72,7 +108,28 @@ What is covered: login and refresh-token rotation with reuse detection, 401/403 
 device registration and duplicates, input validation (422), telemetry quarantine, unit conversion, late
 readings, batch limits, malformed JSON, **duplicate telemetry** (natural key, in-batch, `Idempotency-Key` replay
 ×5, concurrent retries, key reuse with a different body), cursor pagination, alert de-duplication,
-hysteresis, recovery after an alert-processing failure, offline alerts and the summary counts.
+hysteresis, recovery after an alert-processing failure, offline alerts and the summary counts, and the
+**notification outbox** (one message per alert/channel/event, rollback together with the alert, HMAC signature,
+retry with backoff, permanent failures, maximum attempts, expired-lease takeover, two dispatchers in parallel).
+
+Code quality: `npm run lint` (ESLint, type-aware) · `npm run format:check` (Prettier) · `npm run typecheck`.
+
+## CI/CD
+
+**CI** ([.github/workflows/ci.yml](.github/workflows/ci.yml)) runs on every push and pull request:
+
+| Job | Steps |
+|---|---|
+| API | `npm ci` → Prettier check → ESLint → type check → `npm audit --omit=dev --audit-level=high` → migrations on a PostgreSQL 16 service → unit + e2e tests → build |
+| Simulator | `pytest` for the device simulator |
+| Images | builds the API and simulator Docker images and scans them with Trivy (pinned by digest): HIGH + CRITICAL reported, fails on a fixable CRITICAL |
+
+**CD is pull-based** ([deploy/auto-deploy.sh](deploy/auto-deploy.sh), systemd timer every 2 minutes on the server):
+the server fetches `main`; for a new commit it asks the GitHub API whether **CI succeeded for exactly that commit**,
+then checks it out and runs `docker compose up -d --build` (the one-shot `migrate` service applies migrations
+before the API and worker start). If `/health/ready` does not come up, it rolls back to the previous commit and
+does not retry that commit. The server only *reads* from GitHub, so no server SSH key or password is stored in
+GitHub. Install on a server once: `sudo deploy/install-auto-deploy.sh`; log: `journalctl -u pod-iot-deploy`.
 
 ## Local development without Docker
 
@@ -88,7 +145,7 @@ npm run build && npm run start:worker   # worker in a second terminal
 ## Environment variables
 
 All variables are documented in [.env.example](.env.example) (placeholders only, no real credentials).
-The app **refuses to start** if `JWT_ACCESS_SECRET` or `DEVICE_KEY_PEPPER` is missing, shorter than 32
+The app **refuses to start** if `JWT_ACCESS_SECRET`, `DEVICE_KEY_PEPPER` or `NOTIFY_SIGNING_KEY` is missing, shorter than 32
 characters or still a placeholder.
 
 | Variable | Default | Purpose |
@@ -107,6 +164,11 @@ characters or still a placeholder.
 | `ALERT_EVAL_INTERVAL_MS` / `OFFLINE_SWEEP_INTERVAL_MS` | 10000 / 30000 | worker schedule |
 | `ALERT_RESOLVE_AFTER_OK_READINGS` | 2 | hysteresis for threshold alerts |
 | `RATE_LIMIT_DEFAULT_PER_MIN` / `_LOGIN_` / `_TELEMETRY_` | 120 / 5 / 60 | rate limits |
+| `NOTIFY_SIGNING_KEY` | — | key from which each webhook channel's signing secret is derived |
+| `NOTIFY_DISPATCH_INTERVAL_MS` / `NOTIFY_MAX_ATTEMPTS` | 5000 / 8 | notification delivery schedule and attempts |
+| `NOTIFY_ALLOW_INSECURE_WEBHOOKS` | false | allow `http://` and private-network webhook URLs (development only) |
+| `SMTP_URL` / `SMTP_FROM` | empty | e-mail channels (disabled when empty) |
+| `TWILIO_ACCOUNT_SID` / `_AUTH_TOKEN` / `_SMS_FROM` / `_WHATSAPP_FROM` | empty | SMS / WhatsApp channels (disabled when empty) |
 | `TRUST_PROXY` | 1 | proxy hops in front of the API (client IP for rate limits) |
 | `CORS_ORIGINS` | empty | allowed dashboard origins |
 | `SEED_*` | — | seed users (seed script only) |
@@ -129,6 +191,7 @@ characters or still a placeholder.
                ┌───────────────────────┴──────────────────────────┐
                │  Worker (same codebase, no HTTP)                 │
                │  threshold evaluator · offline sweeper · cleanup │
+               │  notification dispatcher (outbox)  ──────────────┼──► webhook · e-mail · SMS · WhatsApp
                └──────────────────────────────────────────────────┘
 ```
 
@@ -144,6 +207,7 @@ src/
   telemetry/                device-key guard, envelope parsing, pure reading validator, ingestion service
   readings/                 readings query with keyset pagination, quarantine listing
   alerts/                   alerts API, threshold evaluator, offline monitor
+  notifications/            channels API, outbox writer, dispatcher, senders (webhook, SMTP, Twilio)
   dashboard/                summary aggregates
   worker/                   scheduler for the worker process
   database/seed.ts          repeatable seed
@@ -170,6 +234,7 @@ key format) has no I/O and is unit-tested directly.
 | Last seen | Server receive time of the last authenticated telemetry request, never the device clock. |
 | Status rule | ONLINE ≤ 2× reporting interval < STALE ≤ 5× < OFFLINE; NEVER_SEEN; DISABLED. |
 | Alerts | One unresolved alert per device + rule (partial unique index). Repeats increment `triggerCount`. Resolve after 2 in-range readings; offline opens at 5×, resolves at 2×. |
+| Notifications | **Transactional outbox**: rows in `notification_outbox` are written in the same transaction as the alert open/resolve, one per (alert, channel, event). The worker delivers them outside any transaction with a 60 s lease, exponential backoff (30 s … 1 h) and 8 attempts, then FAILED (admin can retry). Webhooks are HMAC-signed. |
 | Errors | RFC 9457 problem details (`application/problem+json`) with `requestId` everywhere. |
 
 Assumptions: one tenant/organisation; devices send UTC or offset timestamps; parameters have one canonical

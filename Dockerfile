@@ -21,7 +21,9 @@ CMD ["sh", "-c", "npx prisma migrate reset --force --skip-seed && npx jest --run
 
 # ---- runtime: production dependencies only, non-root user ----
 FROM node:20-bookworm-slim AS runtime
+# upgrade: pick up Debian security fixes newer than the base image
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends openssl ca-certificates tini \
     && apt-get clean
 ENV NODE_ENV=production

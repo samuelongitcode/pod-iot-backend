@@ -8,3 +8,4 @@ coverage
 *.log
 docs
 device-simulator
+.setup-credentials

@@ -32,6 +32,15 @@
   verification for unknown emails, so timing does not reveal which emails exist.
 - **Logging:** structured JSON (pino) with a request id; `Authorization`, `X-Device-Key` and cookies are
   redacted; request and response **bodies are never logged** (telemetry and credentials stay out of logs).
+- **Notifications:** channels contain contact details, so only ADMIN manages them and reads the delivery log.
+  Webhooks must be `https` and may not point to loopback/private addresses (the API cannot be used to probe the
+  internal network), redirects are not followed, and every request is signed:
+  `X-POD-Signature: sha256=HMAC(secret, "<X-POD-Timestamp>.<body>")`. Each channel's secret is derived from
+  `NOTIFY_SIGNING_KEY` and the channel id, so it is not stored in the database. Provider credentials (SMTP,
+  Twilio) come only from the environment.
+- **Supply chain:** CI fails on a high/critical `npm audit` finding in production dependencies and on a fixable
+  CRITICAL vulnerability in the Docker images (Trivy pinned by digest); the server deploys only commits that
+  passed CI, and GitHub holds no credential for the server.
 - **Errors:** 5xx responses never contain stack traces or SQL; details are logged with the request id.
 - **Dashboard and docs:** `/admin` and `/docs` are public pages but hold no data; every action is an API call
   that needs a token, and the API (not the page) enforces roles. Tokens are kept in `sessionStorage`, all API data
@@ -83,6 +92,13 @@ like with like. Timestamps are `timestamptz` (UTC).
 - **Worker crashes / several workers:** jobs are idempotent; the evaluator holds a PostgreSQL advisory lock
   (one evaluator at a time) and selects with `FOR UPDATE SKIP LOCKED`; the offline sweep is one
   `INSERT ... ON CONFLICT DO NOTHING`, so concurrent sweeps cannot create duplicates.
+- **Notification failure:** an alert and its notifications are written in **one transaction** (outbox), so an
+  alert can never exist without its notification, and a rolled-back alert never notifies. Sending happens
+  afterwards in the worker, outside any transaction: a down receiver only delays its own messages (retry with
+  exponential backoff, 30 s → 1 h, 8 attempts, then FAILED and visible in the dashboard with a Retry button).
+  4xx answers (bad URL, rejected address) fail at once instead of retrying uselessly. A dispatcher that dies
+  mid-send loses its 60 s lease and another one takes the row over; the receiver de-duplicates with
+  `X-POD-Delivery` (delivery is at-least-once).
 - **Overlapping ticks:** each job skips a tick if its previous run is still going.
 - **Database down:** `/health/ready` returns 503 (orchestrator stops routing traffic); requests return 500
   problem details; devices retry.
@@ -99,13 +115,14 @@ like with like. Timestamps are `timestamptz` (UTC).
    (Kafka / Redpanda / SQS) once ingestion is millions per day.
 4. **Observability:** metrics (ingestion rate, quarantine rate, evaluator lag = oldest unevaluated reading,
    alert counts), tracing (OpenTelemetry), log shipping; alert on evaluator lag.
-5. **Notifications** for alerts (email/SMS/webhook) via an outbox table, so a failed notification is retried
-   and never blocks alert creation.
+5. **Notifications** (done: outbox + webhook/e-mail/SMS/WhatsApp): next, escalation (no acknowledgement in
+   N minutes → next channel), quiet hours, and per-site routing.
 6. **Device identity:** mutual TLS or per-device certificates for high-value devices; key rotation pushed
    over the device management channel.
 7. **Multi-tenancy** (organisation id on every table + row-level security) if several customers share the platform.
-8. **CI/CD:** lint, tests, `npm audit`, image scanning, migrations as a separate deploy step; at least two
-   API replicas behind a load balancer and a managed PostgreSQL with backups and PITR.
+8. **CI/CD** (done: GitHub Actions lint, tests, audit, image scan, pull-based deploy with rollback): next, a
+   staging environment, at least two API replicas behind a load balancer (zero-downtime rolling deploys) and a
+   managed PostgreSQL with backups and PITR.
 9. **Audit log** of admin actions (device registration, key rotation, rule changes).
 
 ## 5. Follow-up questions
@@ -152,4 +169,8 @@ The worker reads unevaluated readings, writes alerts and sets `evaluated=true` i
 creation fails, the transaction rolls back, the readings remain in the queue and are retried on the next tick
 (at-least-once). Retries cannot create duplicate alerts because of the partial unique index and the
 increment-on-repeat logic. Evaluator lag (age of the oldest unevaluated reading) is the metric to alert on.
-The same pattern (outbox) would be used for notifications.
+Notifications use the same idea one step further (a **transactional outbox**): the worker writes the alert
+**and** its `notification_outbox` rows in the same transaction, so either both exist or neither does; a separate
+dispatcher then delivers the rows with retries and backoff. A failing e-mail server or webhook therefore never
+blocks or rolls back alert creation, and a crash at any point is recovered on the next tick (tested: when the
+outbox write fails, the alert is not created and the reading stays queued; the next run creates both).

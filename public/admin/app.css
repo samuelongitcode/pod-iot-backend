@@ -36,6 +36,7 @@ tr.click:hover td { background:#f7f9fb; }
 .badge { display:inline-block; padding:1px 8px; border-radius:20px; font-size:12px; font-weight:600; color:#fff; background:var(--grey); white-space:nowrap; }
 .ONLINE, .RESOLVED { background:var(--green); } .STALE, .WARNING, .ACKNOWLEDGED { background:var(--amber); }
 .OFFLINE, .CRITICAL, .OPEN { background:var(--red); } .INFO { background:var(--blue); }
+.SENT { background:var(--green); } .PENDING, .SENDING { background:var(--amber); } .FAILED { background:var(--red); }
 .muted { color:var(--mute); font-size:12px; }
 .hint { font-size:12px; color:var(--mute); }
 .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }

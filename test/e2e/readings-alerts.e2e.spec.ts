@@ -63,7 +63,10 @@ describe('Readings, alerts and dashboard (e2e)', () => {
 
     it('rejects invalid ranges and cursors', async () => {
       const auth = { Authorization: `Bearer ${admin}` };
-      await ctx.http.get(`/api/v1/devices/POD-LOOP-001/readings?from=${minutesAgo(1)}&to=${minutesAgo(5)}`).set(auth).expect(400);
+      await ctx.http
+        .get(`/api/v1/devices/POD-LOOP-001/readings?from=${minutesAgo(1)}&to=${minutesAgo(5)}`)
+        .set(auth)
+        .expect(400);
       await ctx.http.get('/api/v1/devices/POD-LOOP-001/readings?from=2026-01-01T00:00:00Z&to=2026-03-01T00:00:00Z').set(auth).expect(400);
       await ctx.http.get('/api/v1/devices/POD-LOOP-001/readings?cursor=garbage').set(auth).expect(400);
       await ctx.http.get('/api/v1/devices/POD-LOOP-001/readings?limit=5000').set(auth).expect(422);
@@ -111,9 +114,7 @@ describe('Readings, alerts and dashboard (e2e)', () => {
     it('keeps telemetry when alert processing fails and catches up later', async () => {
       await sendTelemetry(ctx, 'POD-LOOP-001', key, { readings: [ph(9.9, 1)] }).expect(200);
       // simulate a failure while writing the alert (inside the evaluator's transaction)
-      const spy = jest
-        .spyOn(ctx.evaluator as unknown as { apply: () => Promise<string> }, 'apply')
-        .mockRejectedValueOnce(new Error('db hiccup'));
+      const spy = jest.spyOn(ctx.evaluator as unknown as { apply: () => Promise<string> }, 'apply').mockRejectedValueOnce(new Error('db hiccup'));
       await expect(ctx.evaluator.evaluatePending()).rejects.toThrow('db hiccup');
       spy.mockRestore();
       expect(await ctx.prisma.reading.count({ where: { evaluated: false } })).toBe(1);

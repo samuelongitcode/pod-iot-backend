@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { APP_CONFIG, AppConfig } from '../config/configuration';
+import { NotificationOutboxService } from '../notifications/notification-outbox.service';
 import { PrismaService } from '../prisma/prisma.service';
 
 /**
@@ -12,6 +13,7 @@ import { PrismaService } from '../prisma/prisma.service';
  * - duplicates are impossible: INSERT ... ON CONFLICT on the partial unique index
  *   (one unresolved OFFLINE alert per device), safe with several workers running the sweep
  * - all work is set-based SQL: one statement per step, whatever the number of devices
+ * - opening/resolving and the outbox notifications run in one transaction
  */
 @Injectable()
 export class OfflineMonitorService {
@@ -19,13 +21,15 @@ export class OfflineMonitorService {
 
   constructor(
     private readonly prisma: PrismaService,
+    private readonly outbox: NotificationOutboxService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   async sweep(): Promise<{ opened: number; resolved: number }> {
     const { onlineFactor, offlineFactor } = this.config.status;
 
-    const opened = await this.prisma.$executeRaw`
+    const [opened, resolved] = await this.prisma.$transaction(async (tx) => {
+      const openedRows = await tx.$queryRaw<{ id: string }[]>`
       INSERT INTO alerts (id, device_id, type, dedup_key, severity, status, message, opened_at, last_triggered_at)
       SELECT gen_random_uuid(), d.id, 'OFFLINE', 'offline', 'CRITICAL', 'OPEN',
              left(format('Device %s has not reported since %s (expected every %s s)',
@@ -36,9 +40,10 @@ export class OfflineMonitorService {
       WHERE d.is_active
         AND d.last_seen_at IS NOT NULL
         AND now() - d.last_seen_at > make_interval(secs => d.reporting_interval_sec * ${offlineFactor}::int)
-      ON CONFLICT (device_id, dedup_key) WHERE status IN ('OPEN', 'ACKNOWLEDGED') DO NOTHING`;
+      ON CONFLICT (device_id, dedup_key) WHERE status IN ('OPEN', 'ACKNOWLEDGED') DO NOTHING
+      RETURNING id`;
 
-    const resolved = await this.prisma.$executeRaw`
+      const resolvedRows = await tx.$queryRaw<{ id: string }[]>`
       UPDATE alerts a
       SET status = 'RESOLVED',
           resolved_at = now(),
@@ -51,7 +56,21 @@ export class OfflineMonitorService {
           NOT d.is_active
           OR (d.last_seen_at > a.opened_at
               AND now() - d.last_seen_at <= make_interval(secs => d.reporting_interval_sec * ${onlineFactor}::int))
-        )`;
+        )
+      RETURNING a.id`;
+
+      await this.outbox.enqueueForAlerts(
+        tx,
+        openedRows.map((r) => r.id),
+        'OPENED',
+      );
+      await this.outbox.enqueueForAlerts(
+        tx,
+        resolvedRows.map((r) => r.id),
+        'RESOLVED',
+      );
+      return [openedRows.length, resolvedRows.length];
+    });
 
     if (opened || resolved) {
       this.logger.log({ event: 'offline_sweep', opened, resolved }, 'Offline sweep');
@@ -59,11 +78,12 @@ export class OfflineMonitorService {
     return { opened, resolved };
   }
 
-  /** Housekeeping: expired idempotency records and old refresh tokens. */
+  /** Housekeeping: expired idempotency records, old refresh tokens, delivered notifications older than 30 days. */
   async cleanup(): Promise<void> {
     const idemCutoff = new Date(Date.now() - this.config.telemetry.idempotencyTtlHours * 3_600_000);
     const tokenCutoff = new Date(Date.now() - 30 * 86_400_000);
     await this.prisma.ingestRequest.deleteMany({ where: { createdAt: { lt: idemCutoff } } });
     await this.prisma.refreshToken.deleteMany({ where: { expiresAt: { lt: tokenCutoff } } });
+    await this.prisma.notification.deleteMany({ where: { status: 'SENT', sentAt: { lt: tokenCutoff } } });
   }
 }

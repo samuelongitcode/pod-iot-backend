@@ -236,10 +236,74 @@ model Alert {
   resolvedAt      DateTime?     @map("resolved_at") @db.Timestamptz(3)
   resolvedReason  String?       @map("resolved_reason") @db.VarChar(120)
 
-  device Device     @relation(fields: [deviceId], references: [id], onDelete: Cascade)
-  rule   AlertRule? @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+  device        Device         @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  rule          AlertRule?     @relation(fields: [ruleId], references: [id], onDelete: SetNull)
+  notifications Notification[]
 
   @@index([status, severity, openedAt(sort: Desc)])
   @@index([deviceId, status])
   @@map("alerts")
+}
+
+// ---------- alert notifications (transactional outbox) ----------
+
+enum ChannelType {
+  WEBHOOK // HTTPS POST, HMAC-signed
+  EMAIL // SMTP
+  SMS // Twilio
+  WHATSAPP // Twilio WhatsApp
+}
+
+enum NotificationEvent {
+  OPENED
+  RESOLVED
+  TEST
+}
+
+enum NotificationStatus {
+  PENDING // waiting for (another) attempt at next_attempt_at
+  SENDING // claimed by a dispatcher until locked_until (a crashed dispatcher's claim expires)
+  SENT
+  FAILED // permanent error or attempts exhausted; an admin can retry
+}
+
+model NotificationChannel {
+  id             String        @id @default(uuid()) @db.Uuid
+  name           String        @db.VarChar(80)
+  type           ChannelType
+  target         String        @db.VarChar(500) // URL, e-mail address or E.164 phone number
+  minSeverity    AlertSeverity @default(WARNING) @map("min_severity") // only alerts at or above this severity
+  notifyResolved Boolean       @default(true) @map("notify_resolved")
+  isActive       Boolean       @default(true) @map("is_active")
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  notifications Notification[]
+
+  @@map("notification_channels")
+}
+
+/// One row per (alert, channel, event), written in the SAME transaction as the alert change.
+/// The worker delivers rows from here; the alert change and its notification commit or fail together.
+model Notification {
+  id            String             @id @default(uuid()) @db.Uuid
+  alertId       String?            @map("alert_id") @db.Uuid // null for test messages
+  channelId     String             @map("channel_id") @db.Uuid
+  event         NotificationEvent
+  status        NotificationStatus @default(PENDING)
+  attempts      Int                @default(0)
+  nextAttemptAt DateTime           @default(now()) @map("next_attempt_at") @db.Timestamptz(3)
+  lockedUntil   DateTime?          @map("locked_until") @db.Timestamptz(3)
+  lastError     String?            @map("last_error") @db.VarChar(500)
+  payload       Json // snapshot of the alert at the time of the event
+  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  sentAt        DateTime?          @map("sent_at") @db.Timestamptz(3)
+
+  alert   Alert?              @relation(fields: [alertId], references: [id], onDelete: Cascade)
+  channel NotificationChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@unique([alertId, channelId, event])
+  @@index([status, createdAt(sort: Desc)])
+  @@index([channelId])
+  @@map("notification_outbox")
 }

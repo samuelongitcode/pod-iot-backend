@@ -1,0 +1,11 @@
+[Unit]
+Description=POD IoT pull-based deploy (deploys origin/main after CI passed)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/pod-iot
+Environment=APP_DIR=/opt/pod-iot
+ExecStart=/opt/pod-iot/deploy/auto-deploy.sh
+TimeoutStartSec=1800

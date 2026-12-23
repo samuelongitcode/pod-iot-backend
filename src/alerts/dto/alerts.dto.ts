@@ -2,31 +2,30 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { AlertSeverity, AlertStatus, AlertType, ComparisonOperator } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
 import { IsEnum, IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, MinLength } from 'class-validator';
-
-const upper = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.toUpperCase() : value);
+import { toTrimmedLower, toUpper } from '../../common/http/transforms';
 
 export class ListAlertsQuery {
   @ApiPropertyOptional({ enum: AlertStatus })
   @IsOptional()
-  @Transform(upper)
+  @Transform(toUpper)
   @IsEnum(AlertStatus)
   status?: AlertStatus;
 
   @ApiPropertyOptional({ enum: AlertSeverity })
   @IsOptional()
-  @Transform(upper)
+  @Transform(toUpper)
   @IsEnum(AlertSeverity)
   severity?: AlertSeverity;
 
   @ApiPropertyOptional({ enum: AlertType })
   @IsOptional()
-  @Transform(upper)
+  @Transform(toUpper)
   @IsEnum(AlertType)
   type?: AlertType;
 
   @ApiPropertyOptional({ example: 'POD-LOOP-001' })
   @IsOptional()
-  @Transform(upper)
+  @Transform(toUpper)
   @IsString()
   @MaxLength(64)
   deviceId?: string;
@@ -55,19 +54,19 @@ export class CreateAlertRuleDto {
   name: string;
 
   @ApiProperty({ example: 'turbidity' })
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
+  @Transform(toTrimmedLower)
   @Matches(/^[a-z0-9_]{1,40}$/)
   parameter: string;
 
   @ApiPropertyOptional({ example: 'POD-LOOP-001', description: 'Omit for a rule that applies to every device' })
   @IsOptional()
-  @Transform(upper)
+  @Transform(toUpper)
   @IsString()
   @MaxLength(64)
   deviceId?: string;
 
   @ApiProperty({ enum: ComparisonOperator, example: 'GT' })
-  @Transform(upper)
+  @Transform(toUpper)
   @IsEnum(ComparisonOperator)
   operator: ComparisonOperator;
 
@@ -77,7 +76,7 @@ export class CreateAlertRuleDto {
 
   @ApiPropertyOptional({ enum: AlertSeverity, default: 'WARNING' })
   @IsOptional()
-  @Transform(upper)
+  @Transform(toUpper)
   @IsEnum(AlertSeverity)
   severity?: AlertSeverity;
 }

@@ -15,3 +15,12 @@ if (!process.env.JWT_ACCESS_SECRET || /replace-with/.test(process.env.JWT_ACCESS
 if (!process.env.DEVICE_KEY_PEPPER || /replace-with/.test(process.env.DEVICE_KEY_PEPPER)) {
   process.env.DEVICE_KEY_PEPPER = 'test-only-device-pepper-0123456789abcdef0123456789ab';
 }
+if (!process.env.NOTIFY_SIGNING_KEY || /replace-with/.test(process.env.NOTIFY_SIGNING_KEY)) {
+  process.env.NOTIFY_SIGNING_KEY = 'test-only-notify-signing-key-0123456789abcdef012345';
+}
+// webhook tests post to a receiver on 127.0.0.1 over http
+process.env.NOTIFY_ALLOW_INSECURE_WEBHOOKS = 'true';
+// no real providers in tests
+delete process.env.SMTP_URL;
+delete process.env.TWILIO_ACCOUNT_SID;
+delete process.env.TWILIO_AUTH_TOKEN;

@@ -102,7 +102,7 @@
     if (signedIn) show(location.hash.slice(1) || 'overview');
   }
 
-  const views = { overview, devices, alerts, rules, users };
+  const views = { overview, devices, alerts, rules, users, notifications };
   let current = 'overview';
   let timer;
 
@@ -358,6 +358,61 @@
         </form></div>`;
   }
 
+  // ------------------------------------------------------------------ notifications (outbox)
+
+  const notifFilter = { status: '', page: 1 };
+
+  async function notifications() {
+    const qs = new URLSearchParams({ page: notifFilter.page, limit: 25 });
+    if (notifFilter.status) qs.set('status', notifFilter.status);
+    const [channels, log] = await Promise.all([api('GET', '/notifications/channels'), api('GET', '/notifications?' + qs)]);
+    const types = Object.entries(channels.providers);
+    const counts = (c) => ['SENT', 'PENDING', 'SENDING', 'FAILED'].filter((s) => c.counts[s]).map((s) => `${badge(s)} ${c.counts[s]}`).join(' ') || '<span class="muted">none yet</span>';
+    $('#main').innerHTML = `
+      <div class="card"><h2>Notification channels</h2>
+        <p class="hint">When an alert opens or resolves, a message for every matching channel is written to the outbox in the same database transaction; the worker delivers it with retries.
+          Providers on this server: ${types.map(([t, ok]) => `${esc(t)} ${ok ? '✔' : '✖ not configured'}`).join(' · ')}</p>
+        ${channels.data.length ? `<table><tr><th>Name</th><th>Type</th><th>Target</th><th>Min severity</th><th>Resolved too</th><th>Active</th><th>Deliveries</th><th></th></tr>
+          ${channels.data.map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.type)}</td><td><code>${esc(c.target)}</code></td><td>${badge(c.minSeverity)}</td>
+            <td>${c.notifyResolved ? 'yes' : 'no'}</td><td>${c.isActive ? 'yes' : 'no'}</td><td>${counts(c)}</td>
+            <td><button data-action="chTest" data-id="${esc(c.id)}">Send test</button>
+                <button data-action="chToggle" data-id="${esc(c.id)}" data-active="${c.isActive}">${c.isActive ? 'Disable' : 'Enable'}</button>
+                ${c.type === 'WEBHOOK' ? `<button data-action="chSecret" data-id="${esc(c.id)}">Secret</button>` : ''}
+                <button data-action="chDelete" data-id="${esc(c.id)}">Delete</button></td></tr>`).join('')}</table>` : '<p class="muted">No channels yet.</p>'}
+      </div>
+      <div class="card"><h2>New channel</h2>
+        <form class="row" id="channelForm">
+          <label>Name<input name="name" required maxlength="80" placeholder="Ops on-call"></label>
+          <label>Type<select name="type">${types.map(([t, ok]) => `<option ${ok ? '' : 'disabled'}>${esc(t)}</option>`).join('')}</select></label>
+          <label>Target<input name="target" required placeholder="https://… / ops@… / +234…"></label>
+          <label>Min severity<select name="minSeverity"><option>WARNING</option><option>CRITICAL</option><option>INFO</option></select></label>
+          <label>Notify on resolve<select name="notifyResolved"><option value="true">yes</option><option value="false">no</option></select></label>
+          <button class="primary" type="submit">Create</button>
+        </form>
+        <p class="hint">Webhooks: HTTPS POST, JSON body, header <code>X-POD-Signature: sha256=HMAC(secret, timestamp + "." + body)</code>; <code>X-POD-Delivery</code> is unique per message (use it to drop duplicates).</p>
+      </div>
+      <div class="card"><h2>Delivery log</h2>
+        <form class="row" id="notifFilter"><label>Status<select name="status">${['', 'PENDING', 'SENDING', 'SENT', 'FAILED'].map((v) => `<option ${v === notifFilter.status ? 'selected' : ''} value="${v}">${v || 'any'}</option>`).join('')}</select></label><button type="submit">Filter</button></form>
+        ${log.data.length ? `<table><tr><th>Created</th><th>Channel</th><th>Event</th><th>Alert</th><th>Status</th><th>Attempts</th><th>Last error / next try</th><th></th></tr>
+          ${log.data.map((n) => `<tr><td>${fmt(n.createdAt)}</td><td>${esc(n.channel.name)} <span class="muted">${esc(n.channel.type)}</span></td><td>${esc(n.event)}</td>
+            <td>${n.payload?.device ? `<a href="#devices/${esc(n.payload.device.deviceId)}">${esc(n.payload.device.deviceId)}</a> ${esc(n.payload.alert?.message)}` : '<span class="muted">test</span>'}</td>
+            <td>${badge(n.status)}</td><td>${esc(n.attempts)}</td>
+            <td>${n.status === 'SENT' ? `sent ${fmt(n.sentAt)}` : `${esc(n.lastError)}${n.status === 'PENDING' ? ` <span class="muted">next ${fmt(n.nextAttemptAt)}</span>` : ''}`}</td>
+            <td>${n.status === 'FAILED' ? `<button data-action="notifRetry" data-id="${esc(n.id)}">Retry</button>` : ''}</td></tr>`).join('')}</table>` : '<p class="muted">No notifications.</p>'}
+        <div class="row">
+          <button data-action="notifPage" data-delta="-1" ${log.meta.page <= 1 ? 'disabled' : ''}>Previous</button>
+          <span class="muted">Page ${log.meta.page} of ${Math.max(log.meta.totalPages, 1)} · ${log.meta.total} notifications</span>
+          <button data-action="notifPage" data-delta="1" ${log.meta.page >= log.meta.totalPages ? 'disabled' : ''}>Next</button>
+        </div></div>`;
+  }
+
+  function showSecret(secret) {
+    openModal(`<h2>Webhook signing secret</h2>
+      <p>Use it on the receiver to verify <code>X-POD-Signature</code>. Keep it private.</p>
+      <div class="key" id="theKey">${esc(secret)}</div>
+      <div class="row"><button data-action="copy">Copy</button><button class="primary" data-action="close">Done</button></div>`);
+  }
+
   // ------------------------------------------------------------------ modal + events
 
   function openModal(html) {
@@ -366,7 +421,7 @@
   }
   function closeModal() {
     $('#modal').hidden = true;
-    if (current === 'devices') show(location.hash.slice(1));
+    if (current === 'devices' || current === 'notifications') show(location.hash.slice(1));
   }
 
   const run = (p, okText) => p.then(() => okText && toast(okText)).catch((e) => toast(e.message));
@@ -394,6 +449,12 @@
       readNext: () => { readingQuery.history.push(readingQuery.cursor); run(loadReadings(id, readingQuery.cursor)); },
       readFirst: () => run(loadReadings(id)),
       ack: () => run(api('POST', `/alerts/${el.dataset.alert}/acknowledge`).then(() => show(current)), 'Acknowledged'),
+      chTest: () => run(api('POST', `/notifications/channels/${id}/test`).then(() => setTimeout(() => show('notifications'), 6000)), 'Test queued; the worker sends it within a few seconds'),
+      chToggle: () => run(api('PATCH', `/notifications/channels/${id}`, { isActive: el.dataset.active !== 'true' }).then(() => show('notifications')), 'Channel updated'),
+      chSecret: () => api('GET', `/notifications/channels/${id}/secret`).then((r) => showSecret(r.signingSecret)).catch((e) => toast(e.message)),
+      chDelete: () => confirm('Delete this channel and its delivery log?') && run(api('DELETE', `/notifications/channels/${id}`).then(() => show('notifications')), 'Channel deleted'),
+      notifRetry: () => run(api('POST', `/notifications/${id}/retry`).then(() => show('notifications')), 'Queued for another attempt'),
+      notifPage: () => { notifFilter.page += Number(el.dataset.delta); show('notifications'); },
       resolve: () => run(api('POST', `/alerts/${el.dataset.alert}/resolve`).then(() => show(current)), 'Resolved'),
     };
     actions[a]?.();
@@ -420,6 +481,17 @@
       const body = { name: f.name.value, parameter: f.parameter.value, operator: f.operator.value, threshold: Number(f.threshold.value), severity: f.severity.value };
       if (f.deviceId.value.trim()) body.deviceId = f.deviceId.value.trim();
       return run(api('POST', '/alert-rules', body).then(() => show('rules')), 'Rule created');
+    }
+    if (f.id === 'notifFilter') {
+      Object.assign(notifFilter, { status: f.status.value, page: 1 });
+      return show('notifications');
+    }
+    if (f.id === 'channelForm') {
+      const body = { name: f.name.value, type: f.type.value, target: f.target.value, minSeverity: f.minSeverity.value, notifyResolved: f.notifyResolved.value === 'true' };
+      return api('POST', '/notifications/channels', body)
+        .then((c) => (c.signingSecret ? showSecret(c.signingSecret) : show('notifications')))
+        .then(() => toast('Channel created'))
+        .catch((e) => toast(e.message));
     }
     if (f.id === 'userForm') {
       return run(api('POST', '/users', { email: f.email.value, password: f.password.value, role: f.role.value }).then(() => show('users')), 'User created');

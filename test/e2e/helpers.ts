@@ -50,7 +50,7 @@ let passwordHash: string | undefined;
 /** Empties every table and inserts the fixed reference data the tests rely on. */
 export async function resetDatabase(ctx: TestContext): Promise<void> {
   await ctx.prisma.$executeRawUnsafe(
-    'TRUNCATE alerts, alert_rules, ingest_requests, quarantined_readings, readings, device_keys, devices, refresh_tokens, users, parameters CASCADE',
+    'TRUNCATE notification_outbox, notification_channels, alerts, alert_rules, ingest_requests, quarantined_readings, readings, device_keys, devices, refresh_tokens, users, parameters CASCADE',
   );
   await ctx.prisma.parameter.createMany({ data: PARAMETERS });
   ctx.app.get(ParametersService, { strict: false }).invalidate();

@@ -352,6 +352,51 @@ Alert behaviour:
 | GET | `/alert-rules` | any | list rules |
 | POST | `/alert-rules` | ADMIN | `{ "name", "parameter", "operator": "GT|GTE|LT|LTE", "threshold", "severity"?, "deviceId"? }` |
 
+## Notifications (ADMIN)
+
+When an alert **opens** or **resolves**, the worker writes one row per matching channel into `notification_outbox`
+**in the same transaction** as the alert change, then delivers it (retries with exponential backoff, 8 attempts,
+then `FAILED`). A channel receives alerts at or above its `minSeverity`; `notifyResolved: false` skips resolutions.
+
+| Method | Path | |
+|---|---|---|
+| GET | `/notifications/channels` | channels with delivery counts, and which providers are configured |
+| POST | `/notifications/channels` | `{ "name", "type": "WEBHOOK|EMAIL|SMS|WHATSAPP", "target", "minSeverity"?, "notifyResolved"? }` |
+| PATCH | `/notifications/channels/{id}` | `{ "name"?, "target"?, "minSeverity"?, "notifyResolved"?, "isActive"? }` |
+| DELETE | `/notifications/channels/{id}` | 204 |
+| GET | `/notifications/channels/{id}/secret` | webhook signing secret |
+| POST | `/notifications/channels/{id}/test` | 202, queues a test message |
+| GET | `/notifications?status=&channelId=&alertId=&page=&limit=` | delivery log, newest first |
+| POST | `/notifications/{id}/retry` | `FAILED` → `PENDING` (409 for other states) |
+
+Targets: `WEBHOOK` an `https://` URL (no private/loopback hosts), `EMAIL` an address, `SMS`/`WHATSAPP` an E.164
+number (`+2348012345678`). A type whose provider is not configured on the server (`SMTP_URL`, `TWILIO_*`) → 422.
+
+```json
+POST /notifications/channels   {"name":"Ops hook","type":"WEBHOOK","target":"https://hooks.example.com/pod","minSeverity":"WARNING"}
+201
+{ "id": "…", "name": "Ops hook", "type": "WEBHOOK", "target": "https://hooks.example.com/pod", "minSeverity": "WARNING",
+  "notifyResolved": true, "isActive": true, "signingSecret": "whsec_3f…" }
+```
+
+Webhook request sent to the receiver:
+
+```
+POST https://hooks.example.com/pod
+Content-Type: application/json
+X-POD-Event: OPENED
+X-POD-Delivery: 6f1c…            (outbox id: the same on a retry, use it to drop duplicates)
+X-POD-Timestamp: 1798020000
+X-POD-Signature: sha256=<hex HMAC-SHA256(signingSecret, "<timestamp>.<raw body>")>
+
+{"id":"6f1c…","event":"OPENED",
+ "alert":{"id":"…","type":"THRESHOLD","severity":"WARNING","status":"OPEN","message":"pH too high: ph = 9.2 (> 8.5)",
+          "parameter":"ph","value":9.2,"triggerCount":1,"openedAt":"…","resolvedAt":null,"resolvedReason":null},
+ "device":{"deviceId":"POD-LOOP-001","name":"Loop 1","site":"Lagos Plant A"},"occurredAt":"…"}
+```
+
+Any 2xx = delivered. 408, 429 and 5xx are retried; other 4xx fail at once.
+
 ## Dashboard
 
 ### GET /dashboard/summary
