@@ -12,6 +12,7 @@ import { APP_CONFIG, AppConfig } from './config/configuration';
 import { DevicesModule } from './devices/devices.module';
 import { HealthController } from './health/health.controller';
 import { PrismaModule } from './prisma/prisma.module';
+import { TelemetryModule } from './telemetry/telemetry.module';
 import { UsersModule } from './users/users.module';
 
 @Module({
@@ -28,6 +29,7 @@ import { UsersModule } from './users/users.module';
     AuthModule,
     UsersModule,
     DevicesModule,
+    TelemetryModule,
   ],
   controllers: [HealthController],
   // Global guards run in this order: rate limit -> user authentication -> role check
