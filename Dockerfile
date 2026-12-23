@@ -1,0 +1,37 @@
+# syntax=docker/dockerfile:1
+
+# ---- dependencies (all, for building and testing) ----
+FROM node:20-bookworm-slim AS deps
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends openssl ca-certificates \
+    && apt-get clean
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+
+# ---- build ----
+FROM deps AS build
+COPY . .
+RUN npx prisma generate && npm run build
+
+# ---- test image: docker compose --profile test run --rm test ----
+FROM build AS test
+ENV NODE_ENV=test
+CMD ["sh", "-c", "npx prisma migrate reset --force --skip-seed && npx jest --runInBand"]
+
+# ---- runtime: production dependencies only, non-root user ----
+FROM node:20-bookworm-slim AS runtime
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends openssl ca-certificates tini \
+    && apt-get clean
+ENV NODE_ENV=production
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+COPY prisma ./prisma
+RUN npx prisma generate
+COPY --from=build /app/dist ./dist
+USER node
+EXPOSE 3000
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["node", "dist/main.js"]
