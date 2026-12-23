@@ -13,6 +13,7 @@ WhatsApp) through a transactional outbox, and serves readings, alerts and summar
 |---|---|
 | [docs/API.md](docs/API.md) | API contract with example requests and real responses |
 | [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) | Security choices, data model, failure handling, first production changes, follow-up questions |
+| [docs/diagrams/](docs/diagrams/README.md) | Architecture, flows, data model, CI/CD, production options (PNG + SVG) |
 | [docs/postman_collection.json](docs/postman_collection.json) | Postman collection (login stores the token automatically) |
 | `/docs` on a running server | Swagger UI / OpenAPI generated from the code |
 | `/admin` on a running server | Operations dashboard: sign in, devices, keys, readings, alerts, rules, notifications, users |
@@ -177,6 +178,10 @@ characters or still a placeholder.
 | `SEED_*` | — | seed users (seed script only) |
 
 ## Architecture
+
+![Current architecture](docs/diagrams/01-architecture.png)
+
+More diagrams: [telemetry flow](docs/diagrams/03-telemetry-flow.png) · [alert lifecycle](docs/diagrams/05-alert-lifecycle.png) · [notification outbox](docs/diagrams/06-notification-outbox.png) · [CI/CD](docs/diagrams/08-ci-cd.png) · [production](docs/diagrams/10-production-architecture.png) · [options](docs/diagrams/11-architecture-options.png)
 
 ```
             dashboard users (JWT)                 devices (X-Device-Key)

@@ -52,6 +52,8 @@
 
 ## 2. Data model
 
+![Data model](diagrams/09-data-model.png)
+
 ```
 users ─< refresh_tokens            (family_id groups rotated tokens)
 devices ─< device_keys             (prefix unique, key_hash, expires_at, revoked_at)
@@ -112,6 +114,10 @@ like with like. Timestamps are `timestamptz` (UTC).
 - **Graceful shutdown:** shutdown hooks close the HTTP server and database pool; `tini` forwards signals.
 
 ## 4. First changes for production
+
+![Production architecture](diagrams/10-production-architecture.png)
+
+Alternatives considered: [architecture options](diagrams/11-architecture-options.png).
 
 1. **Secrets** from a secret manager (Vault / AWS Secrets Manager), with rotation; separate DB users for
    migrations (DDL) and the app (DML only).
