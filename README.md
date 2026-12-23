@@ -13,6 +13,7 @@ Backend service for an IoT operations dashboard: it authenticates **users** and 
 | [docs/postman_collection.json](docs/postman_collection.json) | Postman collection (login stores the token automatically) |
 | `/docs` on a running server | Swagger UI / OpenAPI generated from the code |
 | [scripts/demo.sh](scripts/demo.sh) | curl walkthrough of every feature |
+| [device-simulator/](device-simulator/README.md) | Python web app that plays the devices (separate client of the API) |
 
 ---
 
@@ -35,6 +36,7 @@ This starts four services:
 | `migrate` | one-shot: `prisma migrate deploy` + idempotent seed, then exits |
 | `api` | HTTP API on `127.0.0.1:${API_PORT}` (default 8780) |
 | `worker` | alert evaluator, offline sweeper, housekeeping |
+| `simulator` | device simulator page on `127.0.0.1:${SIMULATOR_PORT}` (default 8781) |
 
 - API: `http://localhost:8780/api/v1` · Swagger: `http://localhost:8780/docs` · health: `/health`, `/health/ready`
 - The seed creates one user per role from `SEED_*` variables, 8 parameters, 4 alert rules and three demo devices.
