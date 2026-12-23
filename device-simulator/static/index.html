@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>POD Device Simulator</title>
+<style>
+  :root { --bg:#f4f6f8; --card:#fff; --ink:#1d2733; --mute:#66727f; --line:#dde3e9; --blue:#1f6feb;
+          --green:#1a7f37; --amber:#b26b00; --red:#c62828; --grey:#6e7781; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:#14202e; color:#fff; padding:12px 20px; display:flex; align-items:center; gap:16px; }
+  header h1 { font-size:17px; margin:0; font-weight:600; }
+  header .who { margin-left:auto; font-size:13px; opacity:.85; }
+  main { max-width:1300px; margin:0 auto; padding:18px; }
+  .grid { display:grid; grid-template-columns: 340px 1fr 360px; gap:16px; align-items:start; }
+  @media (max-width:1100px) { .grid { grid-template-columns:1fr; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:16px; }
+  .card h2 { font-size:14px; margin:0 0 10px; text-transform:uppercase; letter-spacing:.04em; color:var(--mute); }
+  label { display:block; font-size:12px; color:var(--mute); margin:8px 0 3px; }
+  input, select, textarea { width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:6px; font:inherit; }
+  textarea { font-family:ui-monospace,Menlo,monospace; font-size:12px; height:64px; }
+  button { border:1px solid var(--line); background:#fff; border-radius:6px; padding:6px 10px; font:inherit; cursor:pointer; }
+  button:hover { border-color:var(--blue); }
+  button.primary { background:var(--blue); border-color:var(--blue); color:#fff; }
+  button.danger { color:var(--red); }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
+  .tiles { display:grid; grid-template-columns:repeat(7,1fr); gap:10px; margin-bottom:16px; }
+  .tile { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; }
+  .tile b { display:block; font-size:24px; }
+  .tile span { font-size:12px; color:var(--mute); }
+  .badge { display:inline-block; padding:1px 8px; border-radius:20px; font-size:12px; font-weight:600; color:#fff; background:var(--grey); }
+  .ONLINE { background:var(--green); } .STALE { background:var(--amber); } .OFFLINE { background:var(--red); }
+  .CRITICAL { background:var(--red); } .WARNING { background:var(--amber); } .INFO { background:var(--blue); }
+  .dev { border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:12px; background:#fff; }
+  .dev .top { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .dev .top strong { font-size:15px; }
+  .muted { color:var(--mute); font-size:12px; }
+  .vals { display:flex; gap:14px; flex-wrap:wrap; margin-top:8px; font-size:13px; }
+  .vals div b { font-variant-numeric: tabular-nums; }
+  .log { margin-top:10px; max-height:260px; overflow:auto; border-top:1px dashed var(--line); padding-top:8px; display:none; }
+  .log.open { display:block; }
+  .entry { font-family:ui-monospace,Menlo,monospace; font-size:12px; padding:4px 0; border-bottom:1px solid #f0f2f4; }
+  .entry pre { white-space:pre-wrap; margin:4px 0 0; color:var(--mute); }
+  .s200 { color:var(--green); font-weight:700; } .s4xx { color:var(--red); font-weight:700; }
+  .alert { padding:8px 0; border-bottom:1px solid var(--line); }
+  .alert:last-child { border:0; }
+  #login { max-width:380px; margin:60px auto; }
+  #msg { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#14202e; color:#fff; padding:9px 14px; border-radius:8px; display:none; max-width:90%; }
+  .hint { font-size:12px; color:var(--mute); margin-top:6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>POD Device Simulator</h1>
+  <span class="muted" style="color:#b9c4cf">simulated devices talking to the IoT API</span>
+  <span class="who" id="who"></span>
+</header>
+
+<section id="login" class="card" hidden>
+  <h2>Log in with an API user</h2>
+  <label>Email</label><input id="email" type="email" autocomplete="username">
+  <label>Password</label><input id="password" type="password" autocomplete="current-password">
+  <div class="row"><button class="primary" onclick="login()">Log in</button></div>
+  <p class="hint">Same users as the API. ADMIN can register devices; every role can run them.</p>
+</section>
+
+<main id="app" hidden>
+  <div class="tiles" id="tiles"></div>
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h2>New device</h2>
+        <label>Profile</label>
+        <select id="profile" onchange="generate()">
+          <option value="water_loop">Treatment loop (pH, temperature, DO, turbidity)</option>
+          <option value="storage_tank">Storage tank (pH, temperature, pressure, battery)</option>
+          <option value="environment">Room sensor (temperature, humidity, battery)</option>
+        </select>
+        <label>Device ID</label><input id="f_id">
+        <label>Name</label><input id="f_name">
+        <label>Site</label><input id="f_site">
+        <label>Location</label><input id="f_loc">
+        <label>Reporting interval (seconds)</label><input id="f_int" type="number" min="5" value="10">
+        <label>Metadata (JSON)</label><textarea id="f_meta"></textarea>
+        <div class="row">
+          <button onclick="generate()">Generate new</button>
+          <button class="primary" onclick="createDevice()">Register in API</button>
+        </div>
+        <p class="hint">Calls <code>POST /api/v1/devices</code> with your admin token. The API key comes back once and is stored in the simulator, like flashing it onto a device.</p>
+      </div>
+      <div class="card">
+        <h2>Connect an existing device</h2>
+        <label>Device ID</label><input id="c_id" placeholder="POD-LOOP-004">
+        <label>API key (shown once at registration)</label><input id="c_key" placeholder="pod_dk_...">
+        <label>Profile</label>
+        <select id="c_profile"><option value="water_loop">Treatment loop</option><option value="storage_tank">Storage tank</option><option value="environment">Room sensor</option></select>
+        <div class="row"><button onclick="connectDevice()">Connect</button></div>
+        <p class="hint">For a device you registered in Swagger or Postman.</p>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>Simulated devices</h2>
+        <div id="devices"><p class="muted">No devices yet. Generate one and register it.</p></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>Alerts (latest)</h2>
+        <div id="alerts"><p class="muted">No alerts.</p></div>
+      </div>
+      <div class="card">
+        <h2>What the buttons show</h2>
+        <p class="muted"><b>Start</b>: sends a batch every interval (random walk values).<br>
+        <b>Breach</b>: values above/below the alert rules; the worker opens an alert within ~10 s.<br>
+        <b>Retry</b>: resends the last batch with the same Idempotency-Key; API replays the answer, nothing stored twice.<br>
+        <b>Invalid</b>: unknown parameter, text value, bad unit, future time; quarantined, valid one kept.<br>
+        <b>Wrong key</b>: 401.<br>
+        <b>Stop</b>: device goes silent; STALE after 2x interval, OFFLINE + alert after 5x.</p>
+      </div>
+    </div>
+  </div>
+</main>
+<div id="msg"></div>
+
+<script>
+let token = sessionStorage.getItem('simToken');
+let user = JSON.parse(sessionStorage.getItem('simUser') || 'null');
+const openLogs = new Set();
+
+function toast(text) {
+  const m = document.getElementById('msg'); m.textContent = text; m.style.display = 'block';
+  clearTimeout(toast.t); toast.t = setTimeout(() => m.style.display = 'none', 3500);
+}
+function esc(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+async function call(method, path, body) {
+  const res = await fetch(path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+                                  body: body ? JSON.stringify(body) : undefined });
+  if (res.status === 401 && path !== '/sim/login') { logout(); throw new Error('Session expired, log in again'); }
+  const data = res.status === 204 ? null : await res.json().catch(() => null);
+  if (!res.ok) {
+    const d = data?.detail; throw new Error(typeof d === 'string' ? d : (d?.detail || JSON.stringify(d) || res.statusText));
+  }
+  return data;
+}
+
+async function login() {
+  try {
+    const r = await call('POST', '/sim/login', { email: email.value.trim(), password: password.value });
+    token = r.accessToken; user = r.user;
+    sessionStorage.setItem('simToken', token); sessionStorage.setItem('simUser', JSON.stringify(user));
+    password.value = ''; show();
+  } catch (e) { toast(e.message); }
+}
+function logout() { token = null; user = null; sessionStorage.clear(); show(); }
+
+function show() {
+  const logged = !!token;
+  document.getElementById('login').hidden = logged;
+  document.getElementById('app').hidden = !logged;
+  document.getElementById('who').innerHTML = logged ? `${esc(user.email)} (${esc(user.role)}) &nbsp;<button onclick="logout()">Log out</button>` : '';
+  if (logged) { generate(); refresh(); }
+}
+
+async function generate() {
+  try {
+    const d = await call('GET', '/sim/generate?profile=' + profile.value);
+    f_id.value = d.deviceId; f_name.value = d.name; f_site.value = d.site; f_loc.value = d.location;
+    f_int.value = d.reportingIntervalSec; f_meta.value = JSON.stringify(d.metadata);
+  } catch (e) { toast(e.message); }
+}
+
+async function createDevice() {
+  try {
+    const body = { deviceId: f_id.value, name: f_name.value, site: f_site.value, location: f_loc.value || null,
+                   reportingIntervalSec: Number(f_int.value), metadata: JSON.parse(f_meta.value || '{}'), profile: profile.value };
+    const r = await call('POST', '/sim/devices', body);
+    toast(`Registered ${r.device.deviceId}; key ${r.apiKeyPreview} stored in the simulator`);
+    generate(); refresh();
+  } catch (e) { toast(e.message); }
+}
+
+async function connectDevice() {
+  try {
+    await call('POST', '/sim/devices/connect', { deviceId: c_id.value.trim(), apiKey: c_key.value.trim(), profile: c_profile.value });
+    c_key.value = ''; toast('Connected'); refresh();
+  } catch (e) { toast(e.message); }
+}
+
+async function act(id, what) {
+  try {
+    if (what === 'start' || what === 'stop') await call('POST', `/sim/devices/${id}/${what}`);
+    else if (what === 'forget') { if (!confirm(`Remove ${id} from the simulator? (it stays in the API)`)) return; await call('DELETE', `/sim/devices/${id}`); }
+    else {
+      const r = await call('POST', `/sim/devices/${id}/send/${what}`);
+      openLogs.add(id);
+      toast(`${what}: HTTP ${r.status}${r.replayed ? ' (Idempotent-Replayed)' : ''}`);
+    }
+    refresh();
+  } catch (e) { toast(e.message); }
+}
+
+function toggleLog(id) { openLogs.has(id) ? openLogs.delete(id) : openLogs.add(id); refresh(); }
+
+async function refresh() {
+  if (!token) return;
+  try {
+    const [devices, ov] = await Promise.all([call('GET', '/sim/devices'), call('GET', '/sim/overview')]);
+    renderTiles(ov.summary); renderAlerts(ov.alerts);
+    const logs = await Promise.all(devices.map(d => openLogs.has(d.deviceId) ? call('GET', `/sim/devices/${d.deviceId}/log`) : null));
+    renderDevices(devices, logs);
+  } catch (e) { toast(e.message); }
+}
+
+function renderTiles(s) {
+  const d = s.devices || {};
+  const t = [['Total', d.total], ['Online', d.online], ['Stale', d.stale], ['Offline', d.offline], ['Never seen', d.neverSeen],
+             ['Alerting', d.alerting], ['Open alerts', (s.alerts?.open ?? 0) + (s.alerts?.acknowledged ?? 0)]];
+  tiles.innerHTML = t.map(([k, v]) => `<div class="tile"><b>${v ?? '-'}</b><span>${k}</span></div>`).join('');
+}
+
+function renderAlerts(list) {
+  alerts.innerHTML = list.length ? list.map(a => `
+    <div class="alert">
+      <span class="badge ${a.severity}">${a.severity}</span> <b>${esc(a.device.deviceUid)}</b> <span class="muted">${a.type} · ${a.status} · x${a.triggerCount}</span>
+      <div>${esc(a.message)}</div>
+      ${a.status !== 'RESOLVED' ? `<div class="row">
+        ${a.status === 'OPEN' ? `<button onclick="alertAct('${a.id}','acknowledge')">Acknowledge</button>` : ''}
+        <button onclick="alertAct('${a.id}','resolve')">Resolve</button></div>` : ''}
+    </div>`).join('') : '<p class="muted">No alerts.</p>';
+}
+
+async function alertAct(id, action) {
+  try { await call('POST', `/sim/alerts/${id}/${action}`); refresh(); } catch (e) { toast(e.message); }
+}
+
+function renderDevices(list, logs) {
+  if (!list.length) { devices.innerHTML = '<p class="muted">No devices yet. Generate one and register it.</p>'; return; }
+  devices.innerHTML = list.map((d, i) => {
+    const vals = (d.api.latestReadings || []).map(r => `<div>${esc(r.parameter)} <b>${esc(r.value)}</b> ${esc(r.unit)}</div>`).join('');
+    const log = logs[i] ? logs[i].map(e => `
+      <div class="entry">${e.at} <b>${esc(e.mode)}</b> → <span class="${e.status === 200 ? 's200' : (e.status >= 400 || e.status === 0 ? 's4xx' : '')}">${esc(e.status)}</span>${e.replayed ? ' replayed' : ''}
+        ${e.response && typeof e.response === 'object' ? `<pre>${esc(JSON.stringify(summary(e.response)))}</pre>` : `<pre>${esc(e.response)}</pre>`}</div>`).join('') : '';
+    return `<div class="dev">
+      <div class="top"><strong>${esc(d.deviceId)}</strong> <span class="badge ${esc(d.api.status)}">${esc(d.api.status)}</span>
+        ${d.running ? '<span class="badge ONLINE">sending</span>' : ''}
+        <span class="muted">${esc(d.api.name)} · ${esc(d.api.site)} · every ${d.interval}s · key ${esc(d.keyPreview)}</span></div>
+      <div class="muted">last seen: ${d.api.lastSeenAt ? new Date(d.api.lastSeenAt).toLocaleTimeString() : 'never'} · open alerts: ${d.api.openAlerts ?? 0}</div>
+      <div class="vals">${vals || '<span class="muted">no readings yet</span>'}</div>
+      <div class="row">
+        ${d.running ? `<button onclick="act('${d.deviceId}','stop')">Stop</button>` : `<button class="primary" onclick="act('${d.deviceId}','start')">Start</button>`}
+        <button onclick="act('${d.deviceId}','normal')">Send once</button>
+        <button onclick="act('${d.deviceId}','breach')">Breach</button>
+        <button onclick="act('${d.deviceId}','duplicate')">Retry last</button>
+        <button onclick="act('${d.deviceId}','invalid')">Invalid</button>
+        <button onclick="act('${d.deviceId}','wrong_key')">Wrong key</button>
+        <button onclick="toggleLog('${d.deviceId}')">${openLogs.has(d.deviceId) ? 'Hide' : 'Show'} log</button>
+        <button class="danger" onclick="act('${d.deviceId}','forget')">Forget</button>
+      </div>
+      <div class="log ${openLogs.has(d.deviceId) ? 'open' : ''}">${log || '<span class="muted">no requests yet</span>'}</div>
+    </div>`;
+  }).join('');
+}
+
+function summary(r) {
+  if ('accepted' in r) return { accepted: r.accepted, duplicates: r.duplicates, quarantined: r.quarantined, late: r.late, rejected: r.rejected };
+  return r.detail ? { status: r.status, detail: r.detail } : r;
+}
+
+show();
+setInterval(refresh, 4000);
+</script>
+</body>
+</html>

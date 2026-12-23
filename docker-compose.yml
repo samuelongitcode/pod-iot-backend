@@ -59,6 +59,20 @@ services:
     depends_on:
       migrate: { condition: service_completed_successfully }
 
+  # Device simulator (Python): a client of the API for demos; see device-simulator/README.md
+  simulator:
+    build: ./device-simulator
+    image: pod-iot-simulator:latest
+    restart: unless-stopped
+    environment:
+      API_URL: http://api:3000
+    ports:
+      - "127.0.0.1:${SIMULATOR_PORT:-8781}:8000"
+    volumes:
+      - simdata:/data
+    depends_on:
+      api: { condition: service_healthy }
+
   test:
     profiles: ["test"]
     build: { context: ., target: test }
@@ -72,3 +86,4 @@ services:
 
 volumes:
   pgdata:
+  simdata:
