@@ -56,7 +56,7 @@ constraints, `ON CONFLICT` and partial indexes are part of the behaviour under t
 
 ```bash
 docker compose up -d db
-docker compose --profile test run --rm test      # 81 tests: unit + end-to-end
+docker compose --profile test run --rm test      # 82 tests: unit + end-to-end
 ```
 
 Without Docker (Node 20 and a reachable PostgreSQL):
