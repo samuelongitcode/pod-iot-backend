@@ -4,19 +4,19 @@ import { IsIn, IsInt, IsISO8601, IsOptional, IsString, Matches, Max, MaxLength, 
 import { toTrimmedLower } from '../common/http/transforms';
 
 export class ReadingsQuery {
-  @ApiPropertyOptional({ example: 'ph', description: 'Filter by parameter name' })
+  @ApiPropertyOptional({ description: 'Filter by parameter name, e.g. ph (empty = all)' })
   @IsOptional()
   @Transform(toTrimmedLower)
   @IsString()
   @Matches(/^[a-z0-9_]{1,40}$/)
   parameter?: string;
 
-  @ApiPropertyOptional({ example: '2026-12-22T00:00:00Z', description: 'Inclusive start (default: to - 24h)' })
+  @ApiPropertyOptional({ description: 'Inclusive start, ISO 8601 e.g. 2026-12-22T00:00:00Z (default: to - 24h)' })
   @IsOptional()
   @IsISO8601({ strict: true })
   from?: string;
 
-  @ApiPropertyOptional({ example: '2026-12-23T00:00:00Z', description: 'Exclusive end (default: now)' })
+  @ApiPropertyOptional({ description: 'Exclusive end, ISO 8601 (default: now)' })
   @IsOptional()
   @IsISO8601({ strict: true })
   to?: string;

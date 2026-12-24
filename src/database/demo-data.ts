@@ -14,10 +14,11 @@
  * Fleet (8 devices, 3 sites) and the stories it tells:
  *   POD-LOOP-001  online   dissolved oxygen dropped 3 h ago for 15 min -> CRITICAL alert, auto-resolved
  *   POD-LOOP-002  online   pH too high for the last 12 min -> WARNING alert OPEN, trigger count ~12
+ *                          (interval 1 min: STALE after 2 min, OFFLINE after 5 min unless the simulator runs it)
  *   POD-ENV-003   online   room sensor, all normal
  *   POD-TANK-004  online   temperature high since 20 min -> CRITICAL alert ACKNOWLEDGED by the operator;
  *                          a connectivity gap 13 h ago -> readings that arrived late (isLate) + quarantined ones
- *   POD-TANK-005  STALE    last report 6 min ago (interval 2 min)
+ *   POD-TANK-005  STALE    last report 25 min ago (interval 10 min: stays STALE ~25 min after a run)
  *   POD-LOOP-006  OFFLINE  last report 2 h ago -> OFFLINE alert from the sweep
  *   POD-TANK-007  NEVER_SEEN  registered yesterday, no data yet
  *   POD-ENV-008   DISABLED  switched off by an admin 20 h ago (history kept)
@@ -133,7 +134,7 @@ const FLEET: DemoDevice[] = [
     site: 'Abeokuta Depot',
     location: 'Tank 4',
     profile: 'storage_tank',
-    interval: 120,
+    interval: 600,
     model: 'TX-50',
     firmware: '2.0.1',
     lastReportMinAgo: 0.8,
@@ -146,10 +147,10 @@ const FLEET: DemoDevice[] = [
     site: 'Abeokuta Depot',
     location: 'Tank 5',
     profile: 'storage_tank',
-    interval: 120,
+    interval: 600,
     model: 'TX-50',
     firmware: '2.0.1',
-    lastReportMinAgo: 6,
+    lastReportMinAgo: 25,
   },
   {
     deviceUid: 'POD-LOOP-006',

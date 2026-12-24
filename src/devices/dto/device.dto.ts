@@ -58,7 +58,7 @@ export class UpdateDeviceDto extends PartialType(OmitType(CreateDeviceDto, ['dev
 }
 
 export class ListDevicesQuery {
-  @ApiPropertyOptional({ example: 'Lagos Plant A' })
+  @ApiPropertyOptional({ description: 'Filter by site, e.g. Lagos Plant A' })
   @IsOptional()
   @IsString()
   @MaxLength(120)

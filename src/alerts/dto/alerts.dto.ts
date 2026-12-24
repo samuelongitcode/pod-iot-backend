@@ -23,7 +23,7 @@ export class ListAlertsQuery {
   @IsEnum(AlertType)
   type?: AlertType;
 
-  @ApiPropertyOptional({ example: 'POD-LOOP-001' })
+  @ApiPropertyOptional({ description: 'Filter by device, e.g. POD-LOOP-001' })
   @IsOptional()
   @Transform(toUpper)
   @IsString()
