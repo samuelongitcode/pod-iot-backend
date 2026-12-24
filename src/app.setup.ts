@@ -24,6 +24,12 @@ export function configureApp(app: INestApplication, config: AppConfig): void {
     // no-cache: browsers and CDNs revalidate, so a new release is visible at once
     setHeaders: (res: { setHeader(name: string, value: string): void }) => res.setHeader('Cache-Control', 'no-cache'),
   });
+  // Swagger UI embeds the API description in /docs/swagger-ui-init.js: revalidate it too, or a CDN
+  // keeps serving the previous release's description for hours
+  express.use('/docs', (_req: unknown, res: { setHeader(name: string, value: string): void }, next: () => void) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    next();
+  });
   app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/ready'] });
   app.useGlobalPipes(buildValidationPipe());
   app.useGlobalFilters(new ProblemDetailsFilter());
