@@ -32,7 +32,7 @@ Requirements: a Linux or macOS machine (or WSL2) with **Docker + Docker Compose 
 ```bash
 git clone https://github.com/samuelongitcode/pod-iot-backend.git
 cd pod-iot-backend
-./scripts/setup.sh            # add --test to also run the 97 automated tests, --demo for the API walkthrough
+./scripts/setup.sh            # add --test to also run the 99 automated tests, --demo for the API walkthrough
 ```
 
 The script:
@@ -51,6 +51,12 @@ POD IoT is running.
   Device simulator http://localhost:8781
 Logins: ADMIN admin@example.com <random> · OPERATOR … · VIEWER …
 ```
+
+**Demo data** (for exploring the dashboard): `./scripts/setup.sh --demo-data`, or on a running system
+`docker compose exec api node dist/database/demo-data.js --reset`. It creates 8 devices on 3 sites in every status
+(online, stale, offline, never seen, disabled) with 24 hours of readings, late and quarantined readings, and then lets
+the **real** alert evaluator and offline sweep produce the alerts (one open, one acknowledged, one auto-resolved,
+one offline). `--print-keys` prints the device keys, e.g. to connect the devices in the simulator.
 
 Options: `ADMIN_EMAIL=you@company.com ./scripts/setup.sh` chooses the admin login; `API_PORT=9000 SIMULATOR_PORT=9001`
 other host ports (first run). Running it again is safe: `.env`, passwords and data are kept, only new migrations run.
@@ -96,7 +102,7 @@ constraints, `ON CONFLICT` and partial indexes are part of the behaviour under t
 
 ```bash
 docker compose up -d db
-docker compose --profile test run --rm test      # 97 tests: unit + end-to-end
+docker compose --profile test run --rm test      # 99 tests: unit + end-to-end
 ```
 
 Without Docker (Node 22 and a reachable PostgreSQL):

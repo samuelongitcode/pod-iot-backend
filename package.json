@@ -23,7 +23,9 @@
     "lint": "eslint .",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\"",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "db:demo": "node dist/database/demo-data.js",
+    "db:demo:dev": "ts-node src/database/demo-data.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.1.18",

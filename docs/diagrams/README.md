@@ -10,7 +10,7 @@ PNG and SVG (1600×900), generated from [build.py](build.py) (`pip install resvg
 | 4 | [Status and offline](04-status-and-offline.png) | ONLINE / STALE / OFFLINE rule and the offline sweep |
 | 5 | [Alert lifecycle](05-alert-lifecycle.png) | OPEN → ACKNOWLEDGED → RESOLVED, de-duplication, hysteresis |
 | 6 | [Notification outbox](06-notification-outbox.png) | transactional outbox, dispatcher, retries, webhook signature |
-| 7 | [Tests](07-tests.png) | 97 tests and what they prove |
+| 7 | [Tests](07-tests.png) | 99 tests and what they prove |
 | 8 | [CI/CD](08-ci-cd.png) | GitHub Actions jobs and the pull-based deploy with rollback |
 | 9 | [Data model](09-data-model.png) | tables, keys and constraints |
 | 10 | [Production architecture](10-production-architecture.png) | next steps for scale and operations |

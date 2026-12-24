@@ -250,9 +250,9 @@ def outbox():
 def tests():
     b = ""
     b += f'<rect x="40" y="140" width="420" height="300" rx="16" fill="{NAVY}"/>'
-    b += t(250, 260, "97", 120, "bold", "#ffffff", "middle") + t(250, 320, "automated tests", 26, "bold", "#b8c6d8", "middle")
-    b += t(250, 370, "52 end-to-end  ·  45 unit", 20, "normal", "#b8c6d8", "middle") + t(250, 405, "all passing in CI", 18, "normal", "#86efac", "middle")
-    b += box(500, 140, 520, 300, "End-to-end (real PostgreSQL)", ["the real app: same guards, pipes, filters", "auth & devices   14", "telemetry   16", "readings & alerts   11", "notifications   11"], BLUE)
+    b += t(250, 260, "99", 120, "bold", "#ffffff", "middle") + t(250, 320, "automated tests", 26, "bold", "#b8c6d8", "middle")
+    b += t(250, 370, "54 end-to-end  ·  45 unit", 20, "normal", "#b8c6d8", "middle") + t(250, 405, "all passing in CI", 18, "normal", "#86efac", "middle")
+    b += box(500, 140, 520, 300, "End-to-end (real PostgreSQL)", ["the real app: same guards, pipes, filters", "auth & devices   14", "telemetry   16", "readings & alerts   11", "notifications   11", "demo data   2"], BLUE)
     b += box(1060, 140, 500, 300, "Unit (pure logic, no I/O)", ["reading validator: units, ranges,", "  timestamps, real calendar dates", "status rule, rule comparison,", "  key format, backoff, targets"], PURPLE)
     b += box(40, 480, 1520, 340, "What is proven", [
         "✓ login, refresh rotation, reuse detection, 401 / 403 paths, role checks, rate limiting",
@@ -273,7 +273,7 @@ def cicd():
     b += arrow(190, 177, 250, 177, color=MUTE)
     b += f'<rect x="250" y="130" width="720" height="560" rx="16" fill="#ffffff" stroke="{BLUE}" stroke-width="3"/>'
     b += t(275, 168, "GitHub Actions (CI)", 24, "bold", BLUE)
-    b += box(275, 190, 670, 250, "API job", ["Prettier format check  ·  ESLint (type-aware)", "TypeScript type check", "npm audit: high / critical in production deps ⇒ fail", "migrations on a PostgreSQL 16 service", "97 tests  ·  build"], BLUE, size=17)
+    b += box(275, 190, 670, 250, "API job", ["Prettier format check  ·  ESLint (type-aware)", "TypeScript type check", "npm audit: high / critical in production deps ⇒ fail", "migrations on a PostgreSQL 16 service", "99 tests  ·  build"], BLUE, size=17)
     b += box(275, 460, 320, 100, "Simulator job", ["pytest"], TEAL, size=17)
     b += box(625, 460, 320, 210, "Images job", ["docker build API +", "  simulator", "Trivy scan (pinned)", "fixable CRITICAL", "  ⇒ fail"], RED, size=17)
     b += pill(275, 620, "✓ all green", GREEN, 20, 200)
@@ -390,7 +390,7 @@ def closing_card():
         "Device status (online / stale / offline) and readings with pagination",
         "Threshold + offline alerts without duplicates, acknowledge / resolve",
         "Notifications via transactional outbox (webhook, e-mail, SMS, WhatsApp)",
-        "97 automated tests, CI (lint, audit, image scan) and pull-based deployment",
+        "99 automated tests, CI (lint, audit, image scan) and pull-based deployment",
         "One-command setup, Swagger, API docs, Postman, operations dashboard",
     ]
     for i, s in enumerate(items):

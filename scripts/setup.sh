@@ -4,6 +4,7 @@
 #   ./scripts/setup.sh                  create .env with random secrets (first run), build, start, print logins
 #   ./scripts/setup.sh --test           ... then run the automated test suite (separate test database)
 #   ./scripts/setup.sh --demo           ... then run the API walkthrough (scripts/demo.sh)
+#   ./scripts/setup.sh --demo-data      ... then load demo data: 8 devices, 24 h of readings, alerts (replaces devices!)
 #   ADMIN_EMAIL=you@company.com ./scripts/setup.sh    choose the admin login (first run only)
 #   API_PORT=9000 SIMULATOR_PORT=9001 ./scripts/setup.sh   other host ports (first run only)
 #
@@ -15,11 +16,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 RUN_TESTS=0
 RUN_DEMO=0
+RUN_DEMO_DATA=0
 for arg in "$@"; do
   case "$arg" in
     --test) RUN_TESTS=1 ;;
     --demo) RUN_DEMO=1 ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    --demo-data) RUN_DEMO_DATA=1 ;;
+    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
     *) echo "unknown option: $arg (use --help)" >&2; exit 2 ;;
   esac
 done
@@ -103,6 +106,11 @@ say "API is ready"
 if [[ $RUN_TESTS -eq 1 ]]; then
   say "Running the automated tests (they use a separate <db>_test database, never your data)"
   docker compose --profile test run --rm --build test
+fi
+
+if [[ $RUN_DEMO_DATA -eq 1 ]]; then
+  say "Loading demo data (replaces all devices, readings and alerts)"
+  docker compose exec -T api node dist/database/demo-data.js --reset
 fi
 
 if [[ $RUN_DEMO -eq 1 ]]; then
