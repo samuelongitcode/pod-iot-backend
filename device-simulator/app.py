@@ -31,6 +31,8 @@ from generator import PROFILES, SensorState, generate_device, invalid_readings
 
 API_URL = os.environ.get("API_URL", "http://localhost:8780").rstrip("/")
 DB_PATH = os.environ.get("SIM_DB", str(Path(__file__).parent / "simulator.db"))
+VIEW_TTL = 12  # seconds a device's API view is reused by the device list
+OVERVIEW_TTL = 8
 MIN_INTERVAL = 5  # the API allows 60 requests/min per device key
 
 logging.basicConfig(level=logging.INFO, format='{"level":"%(levelname)s","msg":"%(message)s"}')
@@ -71,6 +73,8 @@ def get_device(device_id: str) -> sqlite3.Row:
 class Runtime:
     def __init__(self) -> None:
         self.tasks: dict[str, asyncio.Task] = {}
+        self.views: dict[str, tuple[float, dict]] = {}  # deviceId -> (monotonic time, API device view)
+        self.overview: tuple[float, dict] | None = None
         self.sensors: dict[str, SensorState] = {}
         self.logs: dict[str, deque] = {}
         self.last_sent: dict[str, tuple[str, dict]] = {}  # device -> (idempotency key, body)
@@ -166,6 +170,8 @@ async def send(device_id: str, mode: str) -> dict:
 
     if mode in ("normal", "single", "breach", "invalid") and status == 200:
         rt.last_sent[row["device_id"]] = (idem, body)
+    rt.views.pop(row["device_id"], None)
+    rt.overview = None
     entry = {"mode": mode, "status": status, "replayed": replayed, "request": body, "response": answer}
     add_log(row["device_id"], entry)
     return entry
@@ -261,6 +267,7 @@ async def connect_device(body: ConnectIn, user: dict = Depends(current_user)):
 
 
 def save(device_id: str, api_key: str, profile: str, interval: int) -> None:
+    rt.views.pop(device_id, None)
     with closing(db()) as conn, conn:
         conn.execute(
             "INSERT OR REPLACE INTO devices VALUES (?, ?, ?, ?, ?)",
@@ -274,8 +281,17 @@ async def list_devices(user: dict = Depends(current_user)):
         rows = conn.execute("SELECT * FROM devices ORDER BY created_at DESC").fetchall()
 
     async def api_view(device_id: str) -> dict:
+        # The page polls every few seconds; one GET per device per poll would exceed the API's per-user
+        # rate limit (120/min) with a handful of devices. Reuse a recent answer, and keep the last good
+        # one when the API says 429, instead of showing UNKNOWN.
+        cached = rt.views.get(device_id)
+        if cached and time.monotonic() - cached[0] < VIEW_TTL:
+            return cached[1]
         res = await rt.client.get(f"/api/v1/devices/{device_id}", headers={"Authorization": user["auth"]})
-        return res.json() if res.status_code == 200 else {"status": "UNKNOWN"}
+        if res.status_code == 200:
+            rt.views[device_id] = (time.monotonic(), res.json())
+            return res.json()
+        return cached[1] if cached else {"status": "UNKNOWN"}
 
     views = await asyncio.gather(*(api_view(r["device_id"]) for r in rows))
     return [
@@ -333,12 +349,20 @@ async def forget(device_id: str, _: dict = Depends(current_user)):
 
 @app.get("/sim/overview")
 async def overview(user: dict = Depends(current_user)):
+    if rt.overview and time.monotonic() - rt.overview[0] < OVERVIEW_TTL:
+        return rt.overview[1]
     h = {"Authorization": user["auth"]}
     summary, alerts = await asyncio.gather(
         rt.client.get("/api/v1/dashboard/summary", headers=h),
         rt.client.get("/api/v1/alerts", params={"limit": 15}, headers=h),
     )
-    return {"summary": summary.json(), "alerts": alerts.json().get("data", [])}
+    if summary.status_code != 200 or alerts.status_code != 200:
+        if rt.overview:  # rate limited or briefly unavailable: keep showing the last good numbers
+            return rt.overview[1]
+        raise HTTPException(summary.status_code if summary.status_code != 200 else alerts.status_code, "API unavailable")
+    data = {"summary": summary.json(), "alerts": alerts.json().get("data", [])}
+    rt.overview = (time.monotonic(), data)
+    return data
 
 
 @app.post("/sim/alerts/{alert_id}/{action}")
@@ -346,6 +370,8 @@ async def alert_action(alert_id: str, action: str, user: dict = Depends(current_
     if action not in ("acknowledge", "resolve"):
         raise HTTPException(404)
     res = await rt.client.post(f"/api/v1/alerts/{alert_id}/{action}", headers={"Authorization": user["auth"]})
+    rt.overview = None
+    rt.views.clear()
     if res.status_code != 200:
         raise HTTPException(res.status_code, res.json().get("detail"))
     return res.json()
