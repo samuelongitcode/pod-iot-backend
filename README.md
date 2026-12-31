@@ -11,6 +11,8 @@ WhatsApp) through a transactional outbox, and serves readings, alerts and summar
 
 | Document | Content |
 |---|---|
+| [docs/INSTALL.md](docs/INSTALL.md) | Install on Windows, Mac or Linux in one command, and the fix for every known install error |
+| [docs/DEMO.md](docs/DEMO.md) | Live demo click by click: Swagger, dashboard and simulator, with every value to paste |
 | [docs/API.md](docs/API.md) | API contract with example requests and real responses |
 | [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) | Security choices, data model, failure handling, first production changes, follow-up questions |
 | [docs/diagrams/](docs/diagrams/README.md) | Architecture, flows, data model, CI/CD, production options (PNG + SVG) |
@@ -27,13 +29,19 @@ WhatsApp) through a transactional outbox, and serves readings, alerts and summar
 
 ## Installation (one command)
 
-Requirements: a Linux or macOS machine (or WSL2) with **Docker + Docker Compose v2**, `git` and `curl`.
+Requirements: **Docker** (Docker Desktop on Windows/Mac, Docker Engine + Compose v2 on Linux). Nothing else:
+no Node.js, PostgreSQL or Python on the machine. Step-by-step for every computer and a fix for every known error:
+**[docs/INSTALL.md](docs/INSTALL.md)**.
 
 ```bash
 git clone https://github.com/samuelongitcode/pod-iot-backend.git
 cd pod-iot-backend
-./scripts/setup.sh            # add --test to also run the 99 automated tests, --demo for the API walkthrough
+bash scripts/setup.sh --check     # optional: checks Docker, ports and disk, changes nothing
+bash scripts/setup.sh             # add --demo-data for a demo fleet, --test for the 99 automated tests
 ```
+
+**Windows:** double-click `scripts\setup.cmd` (or run `scripts\setup.cmd -DemoData` in PowerShell): same steps,
+no bash needed. `--reset` / `-Reset` deletes the installation and starts clean.
 
 The script:
 
@@ -52,14 +60,14 @@ POD IoT is running.
 Logins: ADMIN admin@example.com <random> · OPERATOR … · VIEWER …
 ```
 
-**Demo data** (for exploring the dashboard): `./scripts/setup.sh --demo-data`, or on a running system
+**Demo data** (for exploring the dashboard): `bash scripts/setup.sh --demo-data`, or on a running system
 `docker compose exec api node dist/database/demo-data.js --reset`. It creates 8 devices on 3 sites in every status
 (online, stale, offline, never seen, disabled) with 24 hours of readings, late and quarantined readings, and then lets
 the **real** alert evaluator and offline sweep produce the alerts (one open, one acknowledged, one auto-resolved,
 one offline). `--print-keys` prints the device keys, e.g. to connect the devices in the simulator.
 
-Options: `ADMIN_EMAIL=you@company.com ./scripts/setup.sh` chooses the admin login; `API_PORT=9000 SIMULATOR_PORT=9001`
-other host ports (first run). Running it again is safe: `.env`, passwords and data are kept, only new migrations run.
+Options: `ADMIN_EMAIL=you@company.com bash scripts/setup.sh` chooses the admin login; `API_PORT=9000 SIMULATOR_PORT=9001`
+other host ports (first run; busy ports are skipped automatically). Running it again is safe: `.env`, passwords and data are kept, only new migrations run.
 Stop with `docker compose down` (data stays in the `pgdata` volume); remove everything with `docker compose down -v`.
 
 Next steps: open the dashboard → **Devices → Register device** (the device key is shown once), or open the simulator

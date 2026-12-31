@@ -10,3 +10,5 @@ coverage/
 .setup-credentials
 .deploy-skip-*
 .deploy-failed-*
+.setup.log
+.setup.log.services
