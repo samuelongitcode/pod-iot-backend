@@ -254,7 +254,7 @@
         </div>
         <div class="card">
           <h2>Latest values</h2>
-          <table>${d.latestReadings.map((r) => `<tr><td>${esc(r.parameter)}</td><td><b>${esc(r.value)}</b> ${esc(r.unit)}</td><td class="muted">${fmt(r.recordedAt)}</td></tr>`).join('') || '<tr><td class="muted">No readings yet</td></tr>'}</table>
+          <table id="latestVals">${latestRows(d.latestReadings, null)}</table>
           <h2 style="margin-top:16px">API keys</h2>
           <table>
             <tr><th>Prefix</th><th>Created</th><th>Last used</th><th>State</th><th></th></tr>
@@ -276,6 +276,7 @@
           <label>Order<select name="order"><option value="desc">newest first</option><option value="asc" ${readingQuery.order === 'asc' ? 'selected' : ''}>oldest first</option></select></label>
           <button type="submit">Search</button>
         </form>
+        <div id="liveLine" class="liveline" aria-live="polite"></div>
         <div id="readings" class="muted" style="margin-top:10px">Defaults: last 24 hours, newest first, 25 per page.</div>
       </div>
       <div class="card">
@@ -286,6 +287,7 @@
       </div>`;
     readingQuery.cursor = null;
     readingQuery.history = [];
+    live.seen = null; live.latest = latestMap(d.latestReadings);
     await Promise.all([loadReadings(d.deviceId), loadCharts(d.deviceId).catch((e) => ($('#charts').textContent = e.message))]);
   }
 
@@ -298,17 +300,58 @@
     const res = await api('GET', `/devices/${encodeURIComponent(id)}/readings?${qs}`);
     readingQuery.cursor = res.page.nextCursor;
     readingQuery.viewing = cursor;
+    // rows not on the previous refresh of this same view are new: highlighted, tagged NEW, fading out
+    const liveView = !cursor && !readingQuery.to;
+    const viewKey = JSON.stringify([id, readingQuery.parameter, readingQuery.from, readingQuery.order]);
+    const prev = liveView && live.seen && live.viewKey === viewKey ? live.seen : null;
+    const fresh = new Set(prev ? res.data.filter((r) => !prev.has(r.id)).map((r) => r.id) : []);
+    live.seen = liveView ? new Set(res.data.map((r) => r.id)) : null;
+    live.viewKey = viewKey;
+    if (liveView) { live.at = Date.now(); live.added = prev ? fresh.size : null; }
+    const newestId = order0(res.data)?.id;
     $('#readings').innerHTML = `
-      <table><tr><th>Recorded</th><th>Parameter</th><th>Value</th><th>Received</th><th></th></tr>
-        ${res.data.map((r) => `<tr><td>${fmt(r.recordedAt)}</td><td>${esc(r.parameter)}</td><td><b>${esc(r.value)}</b> ${esc(r.unit)}</td>
-          <td class="muted">${fmt(r.receivedAt)}</td><td>${r.isLate ? '<span class="badge WARNING">late</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No readings in this range</td></tr>'}
+      <table class="rtable"><tr><th>Recorded</th><th>Parameter</th><th>Value</th><th>Received</th><th></th></tr>
+        ${res.data.map((r) => `<tr class="${fresh.has(r.id) ? 'fresh' : ''}"><td>${fmt(r.recordedAt)}</td><td>${esc(r.parameter)}</td><td><b>${esc(r.value)}</b> ${esc(r.unit)}</td>
+          <td class="muted">${fmt(r.receivedAt)}</td><td>${fresh.has(r.id) ? '<span class="badge new">NEW</span> ' : ''}${liveView && readingQuery.order === 'desc' && r.id === newestId ? '<span class="badge newest">latest</span> ' : ''}${r.isLate ? '<span class="badge WARNING">late</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No readings in this range</td></tr>'}
       </table>
       <div class="row">
         <button data-action="readFirst" data-id="${esc(id)}" ${cursor ? '' : 'disabled'}>First page</button>
         <button data-action="readNext" data-id="${esc(id)}" ${res.page.hasMore ? '' : 'disabled'}>Next page</button>
-        <span class="muted">${esc(res.filters.from)} → ${esc(res.filters.to)} (cursor pagination${cursor || readingQuery.to ? '' : ' · updates every 10 s'})</span>
+        <span class="muted">${esc(res.filters.from)} → ${esc(res.filters.to)} (cursor pagination)</span>
       </div>`;
+    liveLine();
   }
+
+  // ------------------------------------------------------------------ live indicator (device page)
+  const live = { seen: null, viewKey: '', at: 0, added: null, latest: null };
+  const order0 = (rows) => rows.reduce((a, r) => (!a || r.recordedAt > a.recordedAt || (r.recordedAt === a.recordedAt && BigInt(r.id) > BigInt(a.id)) ? r : a), null);
+  const latestMap = (rows) => new Map(rows.map((r) => [r.parameter, r.recordedAt]));
+
+  function latestRows(rows, prev) {
+    return rows.map((r) => {
+      const changed = prev && prev.get(r.parameter) !== r.recordedAt;
+      return `<tr class="${changed ? 'fresh' : ''}"><td>${esc(r.parameter)}</td><td><b>${esc(r.value)}</b> ${esc(r.unit)}</td><td class="muted">${fmt(r.recordedAt)}</td><td>${changed ? '<span class="badge new">NEW</span>' : ''}</td></tr>`;
+    }).join('') || '<tr><td class="muted">No readings yet</td></tr>';
+  }
+
+  /** "● LIVE · 3 new readings · updated 5 s ago", or why the table is paused. Re-drawn every second. */
+  function liveLine() {
+    const el = $('#liveLine');
+    if (!el) return;
+    if (readingQuery.viewing || readingQuery.to) {
+      el.className = 'liveline paused';
+      el.textContent = `⏸ Paused: ${readingQuery.to ? 'a fixed "To" time is set' : 'you are on an older page'}. New readings are not added here. ${readingQuery.to ? 'Clear "To" and Search' : 'Press First page'} to follow live.`;
+      return;
+    }
+    const ago = Math.max(0, Math.round((Date.now() - live.at) / 1000));
+    const dot = document.createElement('span'); dot.className = 'dot';
+    const txt = document.createElement('span');
+    const added = live.added === null ? 'watching for new readings' : live.added ? `${live.added} new reading${live.added === 1 ? '' : 's'} in the last update` : 'no new readings in the last update';
+    txt.textContent = ` LIVE · ${added} · updated ${ago} s ago · checks every 10 s`;
+    el.className = 'liveline' + (live.added ? ' got' : '');
+    el.replaceChildren(dot, txt);
+  }
+  setInterval(liveLine, 1000);
 
   /** Every 10 s on a device page: status, last seen and open alerts; readings too while the first page of an open-ended range is shown. */
   async function refreshDevice(id) {
@@ -317,6 +360,7 @@
     $('#devStatus').innerHTML = badge(d.status);
     $('#devSeen').textContent = fmt(d.lastSeenAt);
     $('#devAlerts').textContent = d.openAlerts;
+    if ($('#latestVals')) { $('#latestVals').innerHTML = latestRows(d.latestReadings, live.latest); live.latest = latestMap(d.latestReadings); }
     if (!readingQuery.viewing && !readingQuery.to) await loadReadings(id);
     if (++chartState.tick % 3 === 0) await loadCharts(id); // charts every 30 s
   }
