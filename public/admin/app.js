@@ -112,7 +112,12 @@
     document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('active', b.dataset.view === current));
     history.replaceState(null, '', '#' + (param ? `${current}/${param}` : current));
     clearInterval(timer);
-    if (current === 'devices' && param) return deviceDetail(decodeURIComponent(param));
+    if (current === 'devices' && param) {
+      const id = decodeURIComponent(param);
+      deviceDetail(id).catch((e) => toast(e.message));
+      timer = setInterval(() => refreshDevice(id).catch(() => {}), 10000);
+      return;
+    }
     views[current](arg).catch((e) => toast(e.message));
     if (current === 'overview') timer = setInterval(() => overview().catch(() => {}), 10000);
   }
@@ -215,13 +220,13 @@
       <p><button data-action="back">← All devices</button></p>
       <div class="grid2">
         <div class="card">
-          <h2>${esc(d.deviceId)} ${badge(d.status)}</h2>
+          <h2>${esc(d.deviceId)} <span id="devStatus">${badge(d.status)}</span></h2>
           <table>
             <tr><th>Name</th><td>${esc(d.name)}</td></tr>
             <tr><th>Site / location</th><td>${esc(d.site)} / ${esc(d.location)}</td></tr>
             <tr><th>Reporting interval</th><td>${esc(d.reportingIntervalSec)} s (online ≤ ${esc(d.statusRule.onlineWithinSec)} s, offline after ${esc(d.statusRule.offlineAfterSec)} s)</td></tr>
-            <tr><th>Last seen</th><td>${fmt(d.lastSeenAt)}</td></tr>
-            <tr><th>Open alerts</th><td>${esc(d.openAlerts)}</td></tr>
+            <tr><th>Last seen</th><td id="devSeen">${fmt(d.lastSeenAt)}</td></tr>
+            <tr><th>Open alerts</th><td id="devAlerts">${esc(d.openAlerts)}</td></tr>
             <tr><th>Metadata</th><td><pre>${esc(JSON.stringify(d.metadata))}</pre></td></tr>
           </table>
           ${isAdmin() ? `<div class="row"><button data-action="toggleActive" data-id="${esc(d.deviceId)}" data-active="${d.isActive}">${d.isActive ? 'Disable device' : 'Enable device'}</button></div>` : ''}
@@ -270,6 +275,7 @@
     if (cursor) qs.set('cursor', cursor);
     const res = await api('GET', `/devices/${encodeURIComponent(id)}/readings?${qs}`);
     readingQuery.cursor = res.page.nextCursor;
+    readingQuery.viewing = cursor;
     $('#readings').innerHTML = `
       <table><tr><th>Recorded</th><th>Parameter</th><th>Value</th><th>Received</th><th></th></tr>
         ${res.data.map((r) => `<tr><td>${fmt(r.recordedAt)}</td><td>${esc(r.parameter)}</td><td><b>${esc(r.value)}</b> ${esc(r.unit)}</td>
@@ -278,8 +284,18 @@
       <div class="row">
         <button data-action="readFirst" data-id="${esc(id)}" ${cursor ? '' : 'disabled'}>First page</button>
         <button data-action="readNext" data-id="${esc(id)}" ${res.page.hasMore ? '' : 'disabled'}>Next page</button>
-        <span class="muted">${esc(res.filters.from)} → ${esc(res.filters.to)} (cursor pagination)</span>
+        <span class="muted">${esc(res.filters.from)} → ${esc(res.filters.to)} (cursor pagination${cursor || readingQuery.to ? '' : ' · updates every 10 s'})</span>
       </div>`;
+  }
+
+  /** Every 10 s on a device page: status, last seen and open alerts; readings too while the first page of an open-ended range is shown. */
+  async function refreshDevice(id) {
+    if (!$('#devStatus')) return;
+    const d = await api('GET', '/devices/' + encodeURIComponent(id));
+    $('#devStatus').innerHTML = badge(d.status);
+    $('#devSeen').textContent = fmt(d.lastSeenAt);
+    $('#devAlerts').textContent = d.openAlerts;
+    if (!readingQuery.viewing && !readingQuery.to) await loadReadings(id);
   }
 
   // ------------------------------------------------------------------ alerts
