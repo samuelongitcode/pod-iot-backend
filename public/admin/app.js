@@ -106,6 +106,8 @@
   const views = { overview, devices, alerts, rules, users, notifications, system };
   let current = 'overview';
   let timer;
+  const DEVICE_REFRESH_MS = 10000;
+  document.documentElement.style.setProperty('--fresh-fade', `${(DEVICE_REFRESH_MS - 2000) / 1000}s`); // plain again 2 s before the next update
 
   function show(name, arg) {
     const [view, param] = name.split('/');
@@ -116,7 +118,7 @@
     if (current === 'devices' && param) {
       const id = decodeURIComponent(param);
       deviceDetail(id).catch((e) => toast(e.message));
-      timer = setInterval(() => refreshDevice(id).catch(() => {}), 10000);
+      timer = setInterval(() => refreshDevice(id).catch(() => {}), DEVICE_REFRESH_MS);
       return;
     }
     views[current](arg).catch((e) => toast(e.message));
@@ -308,11 +310,10 @@
     live.seen = liveView ? new Set(res.data.map((r) => r.id)) : null;
     live.viewKey = viewKey;
     if (liveView) { live.at = Date.now(); live.added = prev ? fresh.size : null; }
-    const newestId = order0(res.data)?.id;
     $('#readings').innerHTML = `
-      <table class="rtable"><tr><th>Recorded</th><th>Parameter</th><th>Value</th><th>Received</th><th></th></tr>
+      <table class="rtable"><tr><th>Recorded</th><th>Parameter</th><th>Value</th><th>Received</th></tr>
         ${res.data.map((r) => `<tr class="${fresh.has(r.id) ? 'fresh' : ''}"><td>${fmt(r.recordedAt)}</td><td>${esc(r.parameter)}</td><td><b>${esc(r.value)}</b> ${esc(r.unit)}</td>
-          <td class="muted">${fmt(r.receivedAt)}</td><td>${fresh.has(r.id) ? '<span class="badge new">NEW</span> ' : ''}${liveView && readingQuery.order === 'desc' && r.id === newestId ? '<span class="badge newest">latest</span> ' : ''}${r.isLate ? '<span class="badge WARNING">late</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No readings in this range</td></tr>'}
+          <td class="muted">${fmt(r.receivedAt)}${r.isLate ? ' <span class="badge WARNING">late</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No readings in this range</td></tr>'}
       </table>
       <div class="row">
         <button data-action="readFirst" data-id="${esc(id)}" ${cursor ? '' : 'disabled'}>First page</button>
@@ -324,13 +325,12 @@
 
   // ------------------------------------------------------------------ live indicator (device page)
   const live = { seen: null, viewKey: '', at: 0, added: null, latest: null };
-  const order0 = (rows) => rows.reduce((a, r) => (!a || r.recordedAt > a.recordedAt || (r.recordedAt === a.recordedAt && BigInt(r.id) > BigInt(a.id)) ? r : a), null);
   const latestMap = (rows) => new Map(rows.map((r) => [r.parameter, r.recordedAt]));
 
   function latestRows(rows, prev) {
     return rows.map((r) => {
       const changed = prev && prev.get(r.parameter) !== r.recordedAt;
-      return `<tr class="${changed ? 'fresh' : ''}"><td>${esc(r.parameter)}</td><td><b>${esc(r.value)}</b> ${esc(r.unit)}</td><td class="muted">${fmt(r.recordedAt)}</td><td>${changed ? '<span class="badge new">NEW</span>' : ''}</td></tr>`;
+      return `<tr class="${changed ? 'fresh' : ''}"><td>${esc(r.parameter)}</td><td><b>${esc(r.value)}</b> ${esc(r.unit)}</td><td class="muted">${fmt(r.recordedAt)}</td></tr>`;
     }).join('') || '<tr><td class="muted">No readings yet</td></tr>';
   }
 

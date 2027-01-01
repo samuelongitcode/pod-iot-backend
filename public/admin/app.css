@@ -70,17 +70,15 @@ label.check input { width:auto; display:inline; margin:0; }
 .ctip { position:absolute; top:6px; width:220px; background:#fff; border:1px solid var(--line); border-radius:8px; padding:6px 9px; font-size:12px; box-shadow:0 4px 14px rgba(20,32,46,.12); pointer-events:none; }
 .ctip b { font-size:15px; }
 .ranges button.on { background:#14202e; color:#fff; border-color:#14202e; }
-/* live readings: new rows flash green and fade over 8 s; the NEW tag stays until the next refresh */
+/* live readings: new rows light up green and fade out, finishing 2 s before the next refresh (--fresh-fade, set from app.js) */
 @keyframes freshfade { from { background:#d9f7e1; } to { background:transparent; } }
 @keyframes freshedge { from { box-shadow: inset 3px 0 0 var(--green); } to { box-shadow: inset 3px 0 0 transparent; } }
-tr.fresh td { animation: freshfade 8s ease-out forwards; }
-tr.fresh td:first-child { animation: freshfade 8s ease-out forwards, freshedge 8s ease-out forwards; }
+tr.fresh td { animation: freshfade var(--fresh-fade, 8s) ease-in forwards; }
+tr.fresh td:first-child { animation: freshfade var(--fresh-fade, 8s) ease-in forwards, freshedge var(--fresh-fade, 8s) ease-in forwards; }
 tr.fresh td:first-child { font-weight:600; }
-.badge.new { background:var(--green); }
-.badge.newest { background:#fff; color:var(--green); border:1px solid var(--green); }
 .liveline { margin-top:10px; font-size:13px; color:var(--mute); display:flex; align-items:center; gap:2px; min-height:20px; }
 .liveline.got { color:var(--green); font-weight:600; }
 .liveline.paused { color:var(--amber); }
 .liveline .dot { width:9px; height:9px; border-radius:50%; background:var(--green); display:inline-block; animation: livepulse 1.6s ease-in-out infinite; }
 @keyframes livepulse { 0%,100% { opacity:1; transform:scale(1); } 50% { opacity:.35; transform:scale(.75); } }
-@media (prefers-reduced-motion: reduce) { tr.fresh td, tr.fresh td:first-child { animation:none; background:#eafbef; } .liveline .dot { animation:none; } }
+@media (prefers-reduced-motion: reduce) { tr.fresh td, tr.fresh td:first-child { animation:none; background:#eafbef; } /* no motion: stays lit until the next refresh */ .liveline .dot { animation:none; } }
