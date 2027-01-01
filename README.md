@@ -39,7 +39,7 @@ no Node.js, PostgreSQL or Python on the machine. Step-by-step for every computer
 git clone https://github.com/samuelongitcode/pod-iot-backend.git
 cd pod-iot-backend
 bash scripts/setup.sh --check     # optional: checks Docker, ports and disk, changes nothing
-bash scripts/setup.sh             # add --demo-data for a demo fleet, --test for the 99 automated tests
+bash scripts/setup.sh             # add --demo-data for a demo fleet, --test for the 113 automated tests
 ```
 
 **Windows:** double-click `scripts\setup.cmd` (or run `scripts\setup.cmd -DemoData` in PowerShell): same steps,

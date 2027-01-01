@@ -137,6 +137,8 @@ mode('ok');
 
 $out = shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/../cron.php') . ' 2>&1');
 check('cron.php runs from the command line', strpos((string) $out, 'UTC') !== false, (string) $out);
+check('cron run records which PHP ran it', strpos(pod_state()['last_cron_php'], PHP_VERSION) !== false, pod_state()['last_cron_php']);
+check('cron command: ea-phpXY on cPanel, else php', pod_cli_php() === (is_file('/usr/local/bin/ea-php' . PHP_MAJOR_VERSION . PHP_MINOR_VERSION) ? '/usr/local/bin/ea-php' . PHP_MAJOR_VERSION . PHP_MINOR_VERSION : 'php'));
 
 proc_terminate($server);
 exec('rm -rf ' . escapeshellarg($tmp));

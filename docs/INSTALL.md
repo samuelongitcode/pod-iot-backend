@@ -44,13 +44,38 @@ Logins (also saved in .setup-credentials):
 
 Open the dashboard and sign in with the ADMIN line.
 
+## Windows with WSL (Ubuntu), step by step
+
+1. **Docker**, one of:
+   - **Docker Desktop** on Windows: Settings → Resources → **WSL integration** → turn on your Ubuntu → Apply.
+     Nothing to install inside Ubuntu.
+   - **Docker inside Ubuntu** (no Docker Desktop):
+     ```bash
+     curl -fsSL https://get.docker.com | sudo sh
+     sudo usermod -aG docker $USER      # then close the Ubuntu window and open it again
+     sudo service docker start          # needed each time WSL starts if systemd is off
+     ```
+   Check: `docker version` shows a *Server* part, and `docker compose version` works.
+2. **Clone into your Linux home, not under `/mnt/c`** (Windows folders are much slower for Docker builds
+   and break file permissions):
+   ```bash
+   cd ~
+   git clone https://github.com/samuelongitcode/pod-iot-backend.git
+   cd pod-iot-backend
+   bash scripts/setup.sh --check
+   bash scripts/setup.sh --demo-data
+   ```
+3. Open **http://localhost:8780/admin** in your Windows browser (WSL forwards localhost).
+   The logins are printed at the end and saved in `~/pod-iot-backend/.setup-credentials` (`cat` it).
+4. To see the folder in Windows Explorer: `explorer.exe .` inside `~/pod-iot-backend`.
+
 ## Options
 
 | Windows (`scripts\setup.cmd …`) | Mac/Linux (`bash scripts/setup.sh …`) | What it does |
 |---|---|---|
 | `-Check` | `--check` | Only checks the computer (Docker, ports, disk). Changes nothing. Run it first. |
 | `-DemoData` | `--demo-data` | After starting, loads demo data: 8 devices in every status, 24 h of readings, alerts. |
-| `-Test` | `--test` | Runs the 99 automated tests (separate test database). |
+| `-Test` | `--test` | Runs the 113 automated tests (separate test database). |
 | `-Reset` | `--reset` | Deletes this installation (containers, database, `.env`) and installs again. |
 | `-AdminEmail you@x.com` | `ADMIN_EMAIL=you@x.com bash scripts/setup.sh` | Admin login (first run). |
 | `-ApiPort 9000 -SimulatorPort 9001` | `API_PORT=9000 SIMULATOR_PORT=9001 bash scripts/setup.sh` | Other ports (first run). Busy ports are skipped automatically. |

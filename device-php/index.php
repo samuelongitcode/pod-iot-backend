@@ -353,7 +353,9 @@ code,pre{font-family:ui-monospace,Menlo,monospace;font-size:12px}pre{white-space
     </div>
     <div class="card"><h2>Cron job (sends on schedule)</h2>
       <p>cPanel → <b>Cron Jobs</b> → Common settings: <b>Once per minute</b> → Command:</p>
-      <pre>php -q <?= h(__DIR__) ?>/cron.php &gt;/dev/null 2&gt;&amp;1</pre>
+      <pre><?= h(pod_cli_php()) ?> -q <?= h(__DIR__) ?>/cron.php &gt;/dev/null 2&gt;&amp;1</pre>
+      <?php if (pod_cli_php() !== 'php'): ?><p class=m>This is cPanel's PHP <?= h(PHP_MAJOR_VERSION . '.' . PHP_MINOR_VERSION) ?> for the command line (the same version as this site). Plain <code>php -q ...</code> may be another version or not run at all from cron.</p><?php endif ?>
+      <?php if (!empty($state['last_cron_php'])): ?><p class=m>The cron job last ran with: <b><?= h($state['last_cron_php']) ?></b>. Keep only ONE cron job for this device.</p><?php endif ?>
       <p class=m>If your host has no command-line PHP, use the URL form instead (keep the token private):</p>
       <pre>curl -s "<?= h($selfUrl) ?>/cron.php?token=<?= h($s['cron_token']) ?>" &gt;/dev/null</pre>
       <p class=m>Without the cron job the device only sends when you press a button here (like a device that is switched off).</p>

@@ -2,6 +2,7 @@
 /*
  * Run this every minute with a cPanel cron job. It takes a sample when one is due and sends the queue.
  *   CLI (recommended):  php -q /home/USER/public_html/pod-device/cron.php
+ *                       on cPanel use its PHP for the command line, e.g. /usr/local/bin/ea-php83 -q ... (the panel shows it)
  *   URL (if your host has no CLI PHP):  curl -s "https://YOUR-SITE/pod-device/cron.php?token=TOKEN"
  * The panel shows both lines with your real path and token.
  */

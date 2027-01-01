@@ -17,7 +17,7 @@
  */
 declare(strict_types=1);
 
-const POD_VERSION = '1.1.0';
+const POD_VERSION = '1.2.0';
 const POD_QUEUE_MAX = 2000;       // batches kept while the API is unreachable (oldest dropped beyond)
 const POD_LOG_MAX = 300;          // log lines kept
 
@@ -110,6 +110,7 @@ function pod_state(): array
         'sensors' => [],
         'last_sample_at' => 0,
         'last_cron_at' => 0,
+        'last_cron_php' => '',
         'last_send_at' => 0,
         'last_result' => null,
         'key_rejected' => false,
@@ -470,12 +471,24 @@ function pod_flush(int $max = 30): array
     });
 }
 
+/**
+ * The command-line PHP for the cron job. cPanel hosts (EasyApache) have /usr/local/bin/ea-phpXY for each
+ * version; plain "php" there is often a different version or not the CLI at all, so prefer the one that
+ * matches the PHP this site runs on.
+ */
+function pod_cli_php(): string
+{
+    $ea = '/usr/local/bin/ea-php' . PHP_MAJOR_VERSION . PHP_MINOR_VERSION;
+    return @is_file($ea) ? $ea : 'php';
+}
+
 /** What the cron job does every minute: sample when due (not in offline mode), then send the queue. */
 function pod_tick(): array
 {
     $s = pod_settings();
     $state = pod_state();
     $state['last_cron_at'] = time();
+    $state['last_cron_php'] = PHP_SAPI === 'cli' ? PHP_BINARY . ' (PHP ' . PHP_VERSION . ')' : 'web URL (PHP ' . PHP_VERSION . ')';
     pod_save_state($state);
     $result = ['sampled' => false, 'flush' => null];
     if (!pod_configured($s)) {

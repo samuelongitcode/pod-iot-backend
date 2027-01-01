@@ -22,7 +22,9 @@ UTC timestamps, and it keeps working when the API is down. It runs on any cPanel
      belongs to another device ID. **Test connection** checks the stored key the same way.
 5. **Cron job** (sends automatically): cPanel → **Cron Jobs** → *Once per minute* → paste the
    command the panel shows, e.g.
-   `php -q /home/USER/public_html/pod-device/cron.php >/dev/null 2>&1`
+   `/usr/local/bin/ea-php83 -q /home/USER/public_html/pod-device/cron.php >/dev/null 2>&1`
+   (cPanel: use its `ea-phpXY` for the command line, matching the site's PHP version; the panel detects it.
+   Plain `php -q ...` may be a different PHP or not run at all from cron. Keep only one cron job per device.)
    (no command-line PHP on your host? use the `curl ... cron.php?token=...` line the panel shows.)
 
 Open the dashboard (`/admin`): the device turns **ONLINE** and its readings appear every minute.
