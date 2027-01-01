@@ -1,6 +1,7 @@
 # Continuous integration: every push and pull request.
 #   api        format, lint, type check, dependency audit, tests against a real PostgreSQL, build
 #   simulator  Python tests of the device simulator
+#   php-device PHP lint + tests of the PHP device (device-php/, for shared hosting)
 #   images     Docker images built and scanned for known vulnerabilities (fails on CRITICAL)
 # Deployment is pull-based (deploy/auto-deploy.sh on the server): the server deploys a commit of
 # main only after this workflow succeeded for it, so no server credentials are stored in GitHub.
@@ -76,6 +77,19 @@ jobs:
           cache-dependency-path: device-simulator/requirements*.txt
       - run: pip install -r requirements.txt -r requirements-dev.txt
       - run: python -m pytest -q
+
+  php-device:
+    name: PHP device - lint and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: device-php
+    steps:
+      - uses: actions/checkout@v4
+      - run: php -v
+      - run: for f in *.php lib/*.php tests/*.php; do php -l "$f" || exit 1; done
+      - run: php tests/run.php
 
   images:
     name: Docker images - build and scan

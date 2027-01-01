@@ -1,0 +1,8 @@
+# device data (key, queue, log): never served over the web.
+# (the files also start with <?php exit; ?> so they stay private even where .htaccess is ignored)
+<IfModule mod_authz_core.c>
+  Require all denied
+</IfModule>
+<IfModule !mod_authz_core.c>
+  Deny from all
+</IfModule>

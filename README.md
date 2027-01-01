@@ -14,6 +14,7 @@ WhatsApp) through a transactional outbox, and serves readings, alerts and summar
 | [docs/INSTALL.md](docs/INSTALL.md) | Install on Windows, Mac or Linux in one command, and the fix for every known install error |
 | [docs/DEMO.md](docs/DEMO.md) | Live demo click by click: Swagger, dashboard and simulator, with every value to paste |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | Self-test button, test data, finding and fixing production errors, backups and restore |
+| [device-php/README.md](device-php/README.md) | A device in PHP for cPanel shared hosting: links with a device key, queues, retries, sends on a cron job |
 | [docs/API.md](docs/API.md) | API contract with example requests and real responses |
 | [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) | Security choices, data model, failure handling, first production changes, follow-up questions |
 | [docs/diagrams/](docs/diagrams/README.md) | Architecture, flows, data model, CI/CD, production options (PNG + SVG) |

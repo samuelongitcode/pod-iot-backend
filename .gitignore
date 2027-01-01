@@ -13,3 +13,8 @@ coverage/
 .setup.log
 .setup.log.services
 backups/
+
+# PHP device: runtime data (settings, key, queue, log) never committed
+device-php/data/*
+!device-php/data/index.php
+!device-php/data/.htaccess
