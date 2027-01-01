@@ -152,7 +152,7 @@ export class SelfTestService {
       await step('Telemetry: batch, bad readings quarantined', async () => {
         const r = await device('/telemetry', apiKey, batch, { 'Idempotency-Key': idem });
         expect(r, 200);
-        firstBody = JSON.stringify(r.body);
+        firstBody = canonical(r.body);
         if (r.body.accepted !== 2 || r.body.quarantined !== 2) {
           throw new Error(`got accepted ${r.body.accepted}, quarantined ${r.body.quarantined}; expected 2 and 2`);
         }
@@ -163,7 +163,7 @@ export class SelfTestService {
         const r = await device('/telemetry', apiKey, batch, { 'Idempotency-Key': idem });
         expect(r, 200);
         if (r.headers.get('idempotent-replayed') !== 'true') throw new Error('Idempotent-Replayed header missing');
-        if (JSON.stringify(r.body) !== firstBody) throw new Error('replayed body differs from the first response');
+        if (canonical(r.body) !== firstBody) throw new Error('replayed body differs from the first response');
         return 'same request again -> original response, header Idempotent-Replayed: true';
       });
 
@@ -181,10 +181,10 @@ export class SelfTestService {
       await step('Readings history with cursor paging', async () => {
         const p1 = await call('GET', `/api/v1/devices/${deviceId}/readings?limit=2`);
         expect(p1, 200);
-        if (p1.body.data.length !== 2 || !p1.body.meta.nextCursor) throw new Error('page 1 should have 2 rows and a nextCursor');
-        const p2 = await call('GET', `/api/v1/devices/${deviceId}/readings?limit=2&cursor=${encodeURIComponent(p1.body.meta.nextCursor)}`);
+        if (p1.body.data.length !== 2 || !p1.body.page.nextCursor) throw new Error('page 1 should have 2 rows and a nextCursor');
+        const p2 = await call('GET', `/api/v1/devices/${deviceId}/readings?limit=2&cursor=${encodeURIComponent(p1.body.page.nextCursor)}`);
         expect(p2, 200);
-        if (p2.body.data.length !== 1 || p2.body.meta.nextCursor) throw new Error(`page 2 has ${p2.body.data.length} rows, expected 1 and no cursor`);
+        if (p2.body.data.length !== 1 || p2.body.page.nextCursor) throw new Error(`page 2 has ${p2.body.data.length} rows, expected 1 and no cursor`);
         const q = await call('GET', `/api/v1/devices/${deviceId}/quarantine`);
         expect(q, 200);
         if (q.body.data.length !== 2) throw new Error(`quarantine has ${q.body.data.length} rows, expected 2`);
@@ -293,3 +293,12 @@ function expect(r: HttpResult, status: number): void {
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** JSON with sorted keys: the replayed response comes from a jsonb column, which does not keep key order. */
+function canonical(v: unknown): string {
+  return JSON.stringify(v, (_k, x: unknown) =>
+    x && typeof x === 'object' && !Array.isArray(x)
+      ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)))
+      : x,
+  );
+}

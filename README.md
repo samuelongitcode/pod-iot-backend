@@ -111,7 +111,7 @@ constraints, `ON CONFLICT` and partial indexes are part of the behaviour under t
 
 ```bash
 docker compose up -d db
-docker compose --profile test run --rm test      # 99 tests: unit + end-to-end
+docker compose --profile test run --rm test      # 110 tests: unit + end-to-end
 ```
 
 Without Docker (Node 22 and a reachable PostgreSQL):

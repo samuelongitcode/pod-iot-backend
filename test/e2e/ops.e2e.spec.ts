@@ -43,7 +43,7 @@ describe('System tools: self-test, test data, diagnostics, errors, backup (e2e)'
   it('self-test passes without a worker and marks the alert step as skipped; nothing is left behind', async () => {
     const res = await ctx.http.post('/api/v1/admin/self-test').set(auth(admin)).expect(200);
     const byName = Object.fromEntries(res.body.steps.map((s: { name: string; result: string }) => [s.name, s.result]));
-    expect(res.body.failed).toBe(0);
+    expect(res.body.steps.filter((s: { result: string }) => s.result === 'fail')).toEqual([]);
     expect(res.body.ok).toBe(true);
     expect(byName['Threshold breach opens an alert (worker)']).toBe('skip');
     expect(byName['Clean up the test device']).toBe('pass');
