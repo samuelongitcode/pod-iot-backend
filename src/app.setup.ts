@@ -2,16 +2,21 @@ import { INestApplication } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
+import { json } from 'express';
 import { join } from 'node:path';
 import { ProblemDetailsFilter } from './common/filters/problem-details.filter';
 import { buildValidationPipe } from './common/pipes/validation';
 import { AppConfig } from './config/configuration';
+import { ErrorLogService } from './ops/error-log.service';
 
 /** HTTP setup shared by main.ts and the e2e tests, so tests run the same pipeline as production. */
 export function configureApp(app: INestApplication, config: AppConfig): void {
   const express = app as NestExpressApplication;
   express.set('trust proxy', config.trustProxy);
   express.disable('x-powered-by');
+  // a backup file can be large: its restore route gets its own limit (registered first, so the
+  // 256 kB parser below sees an already-parsed body and skips it)
+  express.use('/api/v1/admin/restore', json({ limit: '100mb' }));
   express.useBodyParser('json', { limit: '256kb' });
   app.use(helmet());
   if (config.corsOrigins.length) {
@@ -32,7 +37,12 @@ export function configureApp(app: INestApplication, config: AppConfig): void {
   });
   app.setGlobalPrefix('api/v1', { exclude: ['health', 'health/ready'] });
   app.useGlobalPipes(buildValidationPipe());
-  app.useGlobalFilters(new ProblemDetailsFilter());
+  const errors = app.get(ErrorLogService, { strict: false });
+  app.useGlobalFilters(
+    new ProblemDetailsFilter((exception, req, status) =>
+      errors.recordException('api', exception, { requestId: req.id, method: req.method, path: req.path, status }),
+    ),
+  );
   app.enableShutdownHooks();
 
   const doc = new DocumentBuilder()

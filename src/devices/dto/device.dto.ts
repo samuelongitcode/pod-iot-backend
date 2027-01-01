@@ -48,9 +48,14 @@ export class CreateDeviceDto {
   @Min(5)
   @Max(86400)
   reportingIntervalSec?: number;
+
+  @ApiPropertyOptional({ default: false, description: 'Test device: no notifications, left out of the summary, removed by DELETE /admin/test-data' })
+  @IsOptional()
+  @IsBoolean()
+  isTest?: boolean;
 }
 
-export class UpdateDeviceDto extends PartialType(OmitType(CreateDeviceDto, ['deviceId'] as const)) {
+export class UpdateDeviceDto extends PartialType(OmitType(CreateDeviceDto, ['deviceId', 'isTest'] as const)) {
   @ApiPropertyOptional()
   @IsOptional()
   @IsBoolean()

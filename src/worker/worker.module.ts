@@ -6,6 +6,7 @@ import { buildLoggerParams } from '../common/logging/logger.config';
 import { AppConfigModule } from '../config/config.module';
 import { APP_CONFIG } from '../config/configuration';
 import { NotificationsCoreModule } from '../notifications/notifications-core.module';
+import { OpsCoreModule } from '../ops/ops-core.module';
 import { PrismaModule } from '../prisma/prisma.module';
 import { AlertsWorker } from './alerts.worker';
 
@@ -17,6 +18,7 @@ import { AlertsWorker } from './alerts.worker';
     PrismaModule,
     AlertsCoreModule,
     NotificationsCoreModule,
+    OpsCoreModule,
   ],
   providers: [AlertsWorker],
 })

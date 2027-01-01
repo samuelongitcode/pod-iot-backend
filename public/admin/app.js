@@ -11,6 +11,7 @@
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmt = (t) => (t ? new Date(t).toLocaleString() : '—');
   const badge = (v) => `<span class="badge ${esc(v)}">${esc(v)}</span>`;
+  const testTag = (d) => (d.isTest ? ' <span class="badge TEST" title="Test device: no notifications, not counted in the overview">TEST</span>' : '');
 
   const session = {
     get access() { return sessionStorage.getItem('access'); },
@@ -102,7 +103,7 @@
     if (signedIn) show(location.hash.slice(1) || 'overview');
   }
 
-  const views = { overview, devices, alerts, rules, users, notifications };
+  const views = { overview, devices, alerts, rules, users, notifications, system };
   let current = 'overview';
   let timer;
 
@@ -134,6 +135,7 @@
           .map(([k, v]) => `<div class="tile"><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join('')}
       </div>
       <div class="card"><h2>Open alerts</h2>${alertTable(open.data)}</div>
+      ${s.testDevices ? `<p class="hint">${esc(s.testDevices)} test device(s) are not counted above. ${isAdmin() ? '<a href="#system">System → Delete test data</a>' : ''}</p>` : ''}
       <p class="muted">Status rule: online = ${esc(s.statusRule.online)}; offline = ${esc(s.statusRule.offline)}. Updated ${fmt(s.generatedAt)} (refreshes every 10 s).</p>`;
   }
 
@@ -161,7 +163,7 @@
         <table>
           <tr><th>Device</th><th>Name</th><th>Site</th><th>Status</th><th>Last seen</th><th>Open alerts</th></tr>
           ${res.data.map((d) => `<tr class="click" data-device="${esc(d.deviceId)}">
-            <td><b>${esc(d.deviceId)}</b></td><td>${esc(d.name)}</td><td>${esc(d.site)}</td><td>${badge(d.status)}</td>
+            <td><b>${esc(d.deviceId)}</b>${testTag(d)}</td><td>${esc(d.name)}</td><td>${esc(d.site)}</td><td>${badge(d.status)}</td>
             <td>${fmt(d.lastSeenAt)}</td><td>${esc(d.openAlerts)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No devices</td></tr>'}
         </table>
         <div class="row">
@@ -182,6 +184,7 @@
         <label>Location<input name="location"></label>
         <label>Reporting interval (s)<input name="reportingIntervalSec" type="number" min="5" max="86400" value="60"></label>
         <label>Metadata (JSON)<textarea name="metadata">{"model": "PX-200"}</textarea></label>
+        <label class="check"><input type="checkbox" name="isTest"> Test device (no notifications, not counted, removed by “Delete test data”)</label>
         <div class="row"><button class="primary" type="submit">Register</button><button type="button" data-action="close">Cancel</button></div>
       </form>`);
   }
@@ -194,6 +197,7 @@
         site: form.site.value,
         reportingIntervalSec: Number(form.reportingIntervalSec.value),
         metadata: JSON.parse(form.metadata.value || '{}'),
+        isTest: form.isTest.checked,
       };
       if (form.location.value) body.location = form.location.value;
       const res = await api('POST', '/devices', body);
@@ -220,7 +224,7 @@
       <p><button data-action="back">← All devices</button></p>
       <div class="grid2">
         <div class="card">
-          <h2>${esc(d.deviceId)} <span id="devStatus">${badge(d.status)}</span></h2>
+          <h2>${esc(d.deviceId)} <span id="devStatus">${badge(d.status)}</span>${testTag(d)}</h2>
           <table>
             <tr><th>Name</th><td>${esc(d.name)}</td></tr>
             <tr><th>Site / location</th><td>${esc(d.site)} / ${esc(d.location)}</td></tr>
@@ -429,6 +433,157 @@
       <div class="row"><button data-action="copy">Copy</button><button class="primary" data-action="close">Done</button></div>`);
   }
 
+  // ------------------------------------------------------------------ system (admin): self-test, health, errors, test data, backup
+
+  let lastSelfTest = null;
+
+  async function system() {
+    const [diag, test] = await Promise.all([api('GET', '/admin/diagnostics'), api('GET', '/admin/test-data')]);
+    const w = diag.worker;
+    const n = diag.notifications;
+    $('#main').innerHTML = `
+      <div class="card"><h2>Automated self-test</h2>
+        <p class="hint">Runs the core flow against this live server over real HTTP with a throw-away <span class="badge TEST">TEST</span> device:
+          register, duplicate, wrong key, telemetry (single, batch with bad readings, idempotent retry), status, readings paging,
+          threshold alert (needs the worker), summary, no notifications. The test device is deleted at the end unless you keep it.
+          Takes about ${Math.round(w.alive ? 25 : 3)} s.</p>
+        <div class="row">
+          <button class="primary" data-action="selfTest" id="selfTestBtn">Run self-test</button>
+          <label class="check"><input type="checkbox" id="selfTestKeep"> keep the test device afterwards (to look at it)</label>
+        </div>
+        <div id="selfTestOut">${lastSelfTest ? selfTestHtml(lastSelfTest) : ''}</div>
+        <p class="hint">The full automated suite (unit + end-to-end tests against a real PostgreSQL) runs in CI on every push and before every deploy.
+          Locally: <code>npm test</code>, or <code>bash scripts/setup.sh --test</code>.</p>
+      </div>
+
+      <div class="card"><h2>Health ${diag.healthy ? '<span class="badge pass">HEALTHY</span>' : '<span class="badge fail">NEEDS ATTENTION</span>'}
+          <button style="float:right" data-action="sysRefresh">Refresh</button></h2>
+        ${diag.problems.length ? `<ul class="problems">${diag.problems.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>` : '<p class="muted">No problems found.</p>'}
+        <div class="grid2">
+          <table>
+            <tr><th>API</th><td>v${esc(diag.api.version)} · ${esc(diag.api.env)} · Node ${esc(diag.api.node)} · up ${esc(duration(diag.api.uptimeSec))} · ${esc(diag.api.memoryMb)} MB</td></tr>
+            <tr><th>Database</th><td>PostgreSQL ${esc(diag.database.postgres)} · ${esc(diag.database.size)} · answers in ${esc(diag.database.latencyMs)} ms</td></tr>
+            <tr><th>Last migration</th><td><code>${esc(diag.database.migrations[0]?.name)}</code></td></tr>
+            <tr><th>Worker</th><td>${w.alive ? badge('ONLINE') : badge('OFFLINE')} <span class="muted">${esc(w.aliveMeans)}</span></td></tr>
+            <tr><th>Data</th><td>${esc(diag.data.devices)} devices (+${esc(diag.data.testDevices)} test) · ~${esc(diag.data.readingsEstimate)} readings ·
+              ${esc(diag.data.unevaluated)} waiting for evaluation · ${esc(diag.data.openAlerts)} unresolved alerts · ${esc(diag.data.quarantined24h)} quarantined in 24 h</td></tr>
+            <tr><th>Notifications</th><td>${['SENT', 'PENDING', 'SENDING', 'FAILED'].map((s) => `${badge(s)} ${esc(n[s] || 0)}`).join(' ')}</td></tr>
+          </table>
+          <table>
+            <tr><th>Worker job</th><th>Last run</th><th>Result</th><th>Runs / failed</th></tr>
+            ${w.jobs.map((j) => `<tr><td>${esc(j.job)}</td><td>${esc(j.secondsAgo)} s ago <span class="muted">${esc(j.durationMs)} ms</span></td>
+              <td>${j.ok ? badge('pass') : badge('fail')}${!j.ok && j.lastError ? ` <span class="muted">${esc(j.lastError)}</span>` : ''}</td>
+              <td>${esc(j.runs)} / ${esc(j.failures)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">The worker has never run on this database.</td></tr>'}
+          </table>
+        </div>
+      </div>
+
+      <div class="card"><h2>Server errors (last 30 days) ${diag.errors.recent.length ? '<button style="float:right" data-action="errClear">Clear list</button>' : ''}</h2>
+        ${diag.errors.recent.length ? `<table><tr><th>Time</th><th>Where</th><th>Request</th><th>Error</th><th></th></tr>
+          ${diag.errors.recent.map((e) => `<tr><td>${fmt(e.createdAt)}</td><td>${esc(e.source)}${e.status ? ' ' + badge(e.status >= 500 ? 'fail' : 'skip') + ' ' + esc(e.status) : ''}</td>
+            <td>${esc(e.method)} <code>${esc(e.path)}</code><br><span class="muted">id ${esc(e.requestId || '—')}</span></td>
+            <td>${esc(e.message)}</td><td>${e.stack ? `<button data-action="errShow" data-id="${esc(e.id)}">Details</button>` : ''}</td></tr>
+            ${e.stack ? `<tr id="stack-${esc(e.id)}" hidden><td colspan="5"><pre>${esc(e.stack)}</pre></td></tr>` : ''}`).join('')}</table>`
+          : '<p class="muted">No server errors recorded.</p>'}
+        <p class="hint">Every error response carries a <code>requestId</code>. To see the full log around it on the server:
+          <code>docker compose logs api | grep &lt;requestId&gt;</code> (worker: <code>docker compose logs worker</code>).
+          Fix flow: reproduce with the self-test or Swagger → fix + test → push → CI → automatic deploy (rolls back if unhealthy) → clear this list. See docs/OPERATIONS.md.</p>
+      </div>
+
+      <div class="grid2">
+        <div class="card"><h2>Test data</h2>
+          <p>${esc(test.devices)} test device(s), ${esc(test.readings)} readings, ${esc(test.alerts)} alerts.</p>
+          <p class="hint">Test devices have a <span class="badge TEST">TEST</span> label, never send notifications and are not counted on the overview.
+            Made by the self-test, or by ticking “Test device” when registering.</p>
+          <div class="row"><button class="danger" data-action="testWipe" ${test.devices ? '' : 'disabled'}>Delete test data</button></div>
+        </div>
+        <div class="card"><h2>Backup and restore</h2>
+          <div class="row">
+            <label>Readings to include<select id="backupDays"><option value="7">last 7 days</option><option value="30" selected>last 30 days</option><option value="90">last 90 days</option><option value="365">last year</option><option value="0">all</option></select></label>
+            <button class="primary" data-action="backupDownload">Download backup</button>
+          </div>
+          <div class="row">
+            <label>Restore from a backup file<input type="file" id="restoreFile" accept=".json,application/json"></label>
+            <button data-action="backupRestore">Restore</button>
+          </div>
+          <p class="hint">One JSON file: devices, their key hashes, alert rules, alerts and readings (test devices are left out).
+            Restore only ADDS what is missing and keeps what exists, so it is safe to run twice. Device keys keep working only on a server
+            with the same <code>DEVICE_KEY_PEPPER</code> (keep a copy of <code>.env</code> with your backups), otherwise rotate them.
+            Full database backups (users, channels, everything) off the server: <code>scripts/backup.sh</code>.</p>
+          <div id="restoreOut"></div>
+        </div>
+      </div>`;
+  }
+
+  function duration(sec) {
+    const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
+    return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m ${sec % 60}s`;
+  }
+
+  function selfTestHtml(r) {
+    return `<p style="margin-top:12px">${r.ok ? '<span class="badge pass">PASSED</span>' : '<span class="badge fail">FAILED</span>'}
+        ${esc(r.passed)} passed · ${esc(r.failed)} failed · ${esc(r.skipped)} skipped · ${esc((r.durationMs / 1000).toFixed(1))} s · ${fmt(r.startedAt)}
+        ${r.kept ? ` · kept <a href="#devices/${esc(r.deviceId)}">${esc(r.deviceId)}</a>` : ''}</p>
+      <table><tr><th></th><th>Step</th><th>Result</th><th>ms</th></tr>
+        ${r.steps.map((s) => `<tr><td>${badge(s.result)}</td><td>${esc(s.name)}</td><td>${esc(s.detail)}</td><td class="muted">${esc(s.ms)}</td></tr>`).join('')}</table>`;
+  }
+
+  async function runSelfTest() {
+    const btn = $('#selfTestBtn');
+    btn.disabled = true;
+    btn.textContent = 'Running…';
+    $('#selfTestOut').innerHTML = '<p class="muted">Running the checks against this server…</p>';
+    try {
+      lastSelfTest = await api('POST', '/admin/self-test' + ($('#selfTestKeep').checked ? '?keep=true' : ''));
+      toast(lastSelfTest.ok ? 'Self-test passed' : 'Self-test FAILED: see the red steps');
+      await system();
+    } catch (e) {
+      $('#selfTestOut').innerHTML = `<p class="badge fail">${esc(e.message)}</p>`;
+      btn.disabled = false;
+      btn.textContent = 'Run self-test';
+    }
+  }
+
+  // fetch with the bearer token for non-JSON bodies (file download / upload), same refresh rule as api()
+  async function authFetch(path, init = {}, retry = true) {
+    const res = await fetch('/api/v1' + path, { ...init, headers: { ...(init.headers || {}), Authorization: 'Bearer ' + session.access } });
+    if (res.status === 401 && retry && (await refreshTokens())) return authFetch(path, init, false);
+    if (!res.ok) {
+      const data = await res.json().catch(() => null);
+      throw new Error(`${res.status} ${data?.detail || res.statusText}`);
+    }
+    return res;
+  }
+
+  async function downloadBackup() {
+    toast('Preparing the backup…');
+    const res = await authFetch('/admin/backup?days=' + $('#backupDays').value);
+    const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || 'pod-iot-backup.json';
+    const url = URL.createObjectURL(await res.blob());
+    const a = Object.assign(document.createElement('a'), { href: url, download: name });
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    toast('Backup downloaded: ' + name);
+  }
+
+  async function restoreBackup() {
+    const file = $('#restoreFile').files[0];
+    if (!file) return toast('Choose a backup file first');
+    if (!confirm(`Restore ${file.name}? Missing devices, keys, rules, alerts and readings are added; existing data is kept.`)) return;
+    $('#restoreOut').innerHTML = '<p class="muted">Restoring…</p>';
+    try {
+      const res = await authFetch('/admin/restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: await file.text() });
+      const r = await res.json();
+      const rows = Object.keys(r.inFile).map((k) => `<tr><td>${esc(k)}</td><td>${esc(r.inFile[k])}</td><td><b>${esc(r.added[k])}</b></td><td>${esc(r.skippedExisting[k])}</td></tr>`).join('');
+      $('#restoreOut').innerHTML = `<table><tr><th></th><th>In file</th><th>Added</th><th>Already there</th></tr>${rows}</table><p class="hint">${esc(r.note)}</p>`;
+      toast('Restore finished');
+    } catch (e) {
+      $('#restoreOut').innerHTML = `<p class="badge fail">${esc(e.message)}</p>`;
+    }
+  }
+
   // ------------------------------------------------------------------ modal + events
 
   function openModal(html) {
@@ -471,6 +626,14 @@
       chDelete: () => confirm('Delete this channel and its delivery log?') && run(api('DELETE', `/notifications/channels/${id}`).then(() => show('notifications')), 'Channel deleted'),
       notifRetry: () => run(api('POST', `/notifications/${id}/retry`).then(() => show('notifications')), 'Queued for another attempt'),
       notifPage: () => { notifFilter.page += Number(el.dataset.delta); show('notifications'); },
+      selfTest: () => runSelfTest(),
+      testWipe: () => confirm('Delete every TEST device with its readings, rules and alerts? Real devices are not touched.') &&
+        run(api('DELETE', '/admin/test-data').then((r) => { toast(`Deleted ${r.deleted.devices} test device(s), ${r.deleted.readings} readings`); return system(); })),
+      errClear: () => confirm('Clear the error list? Do this after the fix is deployed.') && run(api('DELETE', '/admin/errors').then(() => system()), 'Errors cleared'),
+      errShow: () => { const row = document.getElementById('stack-' + id); if (row) row.hidden = !row.hidden; },
+      sysRefresh: () => run(system()),
+      backupDownload: () => downloadBackup().catch((e) => toast(e.message)),
+      backupRestore: () => restoreBackup().catch((e) => toast(e.message)),
       resolve: () => run(api('POST', `/alerts/${el.dataset.alert}/resolve`).then(() => show(current)), 'Resolved'),
     };
     actions[a]?.();

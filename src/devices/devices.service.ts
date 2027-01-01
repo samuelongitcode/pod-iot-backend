@@ -34,6 +34,7 @@ export class DevicesService {
             location: dto.location,
             metadata: (dto.metadata ?? {}) as Prisma.InputJsonValue,
             reportingIntervalSec: dto.reportingIntervalSec,
+            isTest: dto.isTest ?? false,
           },
         });
         await tx.deviceKey.create({ data: { deviceId: created.id, prefix: key.prefix, keyHash: key.hash } });
@@ -142,6 +143,7 @@ export class DevicesService {
     metadata: unknown;
     reportingIntervalSec: number;
     isActive: boolean;
+    isTest: boolean;
     lastSeenAt: Date | null;
     createdAt: Date;
   }) {
@@ -153,6 +155,7 @@ export class DevicesService {
       metadata: d.metadata,
       reportingIntervalSec: d.reportingIntervalSec,
       isActive: d.isActive,
+      isTest: d.isTest,
       lastSeenAt: d.lastSeenAt,
       createdAt: d.createdAt,
     };

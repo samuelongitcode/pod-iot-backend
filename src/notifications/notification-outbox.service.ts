@@ -12,6 +12,7 @@ import { NotificationEvent, Prisma } from '@prisma/client';
  *   the same message twice
  * - the payload is a snapshot of the alert at the moment of the event, so a retry hours later still
  *   describes what happened, not the alert's current state
+ * - test devices (devices.is_test) never notify anyone: the self-test cannot page the on-call team
  * - a channel receives an alert only if its severity is at least the channel's min_severity
  *   (PostgreSQL compares enum values in declaration order: INFO < WARNING < CRITICAL)
  */
@@ -32,7 +33,7 @@ export class NotificationOutboxService {
                'device', jsonb_build_object('deviceId', d.device_uid, 'name', d.name, 'site', d.site),
                'occurredAt', now())
       FROM alerts a
-      JOIN devices d ON d.id = a.device_id
+      JOIN devices d ON d.id = a.device_id AND NOT d.is_test
       JOIN notification_channels c
         ON c.is_active
        AND a.severity >= c.min_severity

@@ -13,6 +13,7 @@ WhatsApp) through a transactional outbox, and serves readings, alerts and summar
 |---|---|
 | [docs/INSTALL.md](docs/INSTALL.md) | Install on Windows, Mac or Linux in one command, and the fix for every known install error |
 | [docs/DEMO.md](docs/DEMO.md) | Live demo click by click: Swagger, dashboard and simulator, with every value to paste |
+| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Self-test button, test data, finding and fixing production errors, backups and restore |
 | [docs/API.md](docs/API.md) | API contract with example requests and real responses |
 | [docs/WALKTHROUGH.md](docs/WALKTHROUGH.md) | Security choices, data model, failure handling, first production changes, follow-up questions |
 | [docs/diagrams/](docs/diagrams/README.md) | Architecture, flows, data model, CI/CD, production options (PNG + SVG) |
@@ -129,6 +130,10 @@ readings, batch limits, malformed JSON, **duplicate telemetry** (natural key, in
 hysteresis, recovery after an alert-processing failure, offline alerts and the summary counts, and the
 **notification outbox** (one message per alert/channel/event, rollback together with the alert, HMAC signature,
 retry with backoff, permanent failures, maximum attempts, expired-lease takeover, two dispatchers in parallel).
+
+**In production, from the dashboard:** System → *Run self-test* runs the core flow against the live server with a
+throw-away TEST device (see [docs/OPERATIONS.md](docs/OPERATIONS.md)). SQLite is not used for tests on purpose: the
+partial unique index, `SKIP LOCKED`, `ON CONFLICT` and `jsonb` behaviour under test exists only in PostgreSQL.
 
 Code quality: `npm run lint` (ESLint, type-aware) · `npm run format:check` (Prettier) · `npm run typecheck`.
 

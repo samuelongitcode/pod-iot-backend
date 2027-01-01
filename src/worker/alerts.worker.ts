@@ -4,6 +4,8 @@ import { AlertEvaluatorService } from '../alerts/alert-evaluator.service';
 import { OfflineMonitorService } from '../alerts/offline-monitor.service';
 import { APP_CONFIG, AppConfig } from '../config/configuration';
 import { NotificationDispatcherService } from '../notifications/notification-dispatcher.service';
+import { ErrorLogService } from '../ops/error-log.service';
+import { HeartbeatService } from '../ops/heartbeat.service';
 
 /**
  * The scheduled process. Runs as its own container/process (not inside the API) so slow alerting
@@ -21,6 +23,8 @@ export class AlertsWorker implements OnApplicationBootstrap, OnApplicationShutdo
     private readonly offline: OfflineMonitorService,
     private readonly dispatcher: NotificationDispatcherService,
     private readonly scheduler: SchedulerRegistry,
+    private readonly heartbeat: HeartbeatService,
+    private readonly errors: ErrorLogService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -37,7 +41,10 @@ export class AlertsWorker implements OnApplicationBootstrap, OnApplicationShutdo
         if ((await this.dispatcher.dispatchDue()) === 0) break;
       }
     });
-    this.every('cleanup', 3_600_000, () => this.offline.cleanup());
+    this.every('cleanup', 3_600_000, async () => {
+      await this.offline.cleanup();
+      await this.errors.purgeOld();
+    });
     this.logger.log(
       { evalIntervalMs: this.config.alerts.evalIntervalMs, offlineSweepIntervalMs: this.config.alerts.offlineSweepIntervalMs },
       'Alert worker started',
@@ -52,10 +59,15 @@ export class AlertsWorker implements OnApplicationBootstrap, OnApplicationShutdo
     const run = async () => {
       if (this.running.has(name) || this.stopping) return;
       this.running.add(name);
+      const started = Date.now();
       try {
         await job();
+        await this.heartbeat.beat(name, true, Date.now() - started);
       } catch (err) {
         this.logger.error({ err, job: name }, 'Worker job failed; will retry next tick');
+        // visible on the dashboard's System page, not only in the container log
+        this.errors.recordException('worker', err, { path: `job:${name}` });
+        await this.heartbeat.beat(name, false, Date.now() - started, err instanceof Error ? err.message : String(err));
       } finally {
         this.running.delete(name);
       }

@@ -4,7 +4,7 @@
 # 1. git fetch: is there a new commit on origin/main?
 # 2. ask GitHub (public API, no token) whether the CI workflow SUCCEEDED for exactly that commit;
 #    if CI is still running or failed, do nothing (try again next time)
-# 3. check out the commit, rebuild and restart with docker compose (migrations run first, in the
+# 3. back up the database (scripts/backup.sh --tag pre-deploy), check out the commit, rebuild and restart with docker compose (migrations run first, in the
 #    one-shot "migrate" service; the API starts only if they succeeded)
 # 4. wait for /health/ready; if the new version is not healthy, go back to the previous commit
 # 5. prune build cache (small disk)
@@ -49,6 +49,11 @@ fi
 rm -f .deploy-skip-*
 
 log "deploying ${target:0:12} (was ${current:0:12}): $(git log -1 --format=%s "$target")"
+# database backup before every deploy (a migration may change data); keeps the newest 3
+if [[ -f scripts/backup.sh ]]; then
+  bash scripts/backup.sh --tag pre-deploy --keep 3 --no-sim >/dev/null 2>&1 && log "pre-deploy backup done" \
+    || log "warning: pre-deploy backup failed (deploying anyway)"
+fi
 deploy() {
   git checkout -q --detach "$1"
   docker compose up -d --build --remove-orphans

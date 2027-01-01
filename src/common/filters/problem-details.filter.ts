@@ -11,6 +11,9 @@ import { Request, Response } from 'express';
 export class ProblemDetailsFilter implements ExceptionFilter {
   private readonly logger = new Logger('ProblemDetails');
 
+  /** onServerError: also keeps 5xx errors for the dashboard's System page (see ErrorLogService). */
+  constructor(private readonly onServerError?: (exception: unknown, req: { id?: string; method: string; path: string }, status: number) => void) {}
+
   catch(exception: unknown, host: ArgumentsHost): void {
     const ctx = host.switchToHttp();
     const res = ctx.getResponse<Response>();
@@ -19,6 +22,7 @@ export class ProblemDetailsFilter implements ExceptionFilter {
     const { status, detail, errors } = this.describe(exception);
     if (status >= 500) {
       this.logger.error({ err: exception, requestId: req.id, path: req.path }, 'Unhandled error');
+      this.onServerError?.(exception, req, status);
     }
 
     res

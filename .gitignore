@@ -12,3 +12,4 @@ coverage/
 .deploy-failed-*
 .setup.log
 .setup.log.services
+backups/

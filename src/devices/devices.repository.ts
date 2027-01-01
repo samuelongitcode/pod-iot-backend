@@ -13,6 +13,7 @@ export interface DeviceRow {
   metadata: unknown;
   reportingIntervalSec: number;
   isActive: boolean;
+  isTest: boolean;
   lastSeenAt: Date | null;
   createdAt: Date;
   status: DeviceStatus;
@@ -39,7 +40,7 @@ export class DevicesRepository {
     const rows = await this.prisma.$queryRaw<(DeviceRow & { total: bigint })[]>`
       SELECT x.*, count(*) OVER () AS total FROM (
         SELECT d.id, d.device_uid AS "deviceUid", d.name, d.site, d.location, d.metadata,
-               d.reporting_interval_sec AS "reportingIntervalSec", d.is_active AS "isActive",
+               d.reporting_interval_sec AS "reportingIntervalSec", d.is_active AS "isActive", d.is_test AS "isTest",
                d.last_seen_at AS "lastSeenAt", d.created_at AS "createdAt",
                ${status} AS status,
                (SELECT count(*)::int FROM alerts a
