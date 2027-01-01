@@ -49,12 +49,15 @@ Open the dashboard and sign in with the ADMIN line.
 1. **Docker**, one of:
    - **Docker Desktop** on Windows: Settings → Resources → **WSL integration** → turn on your Ubuntu → Apply.
      Nothing to install inside Ubuntu.
-   - **Docker inside Ubuntu** (no Docker Desktop):
+   - **Docker inside Ubuntu** (no Docker Desktop), from Ubuntu's own packages:
      ```bash
-     curl -fsSL https://get.docker.com | sudo sh
-     sudo usermod -aG docker $USER      # then close the Ubuntu window and open it again
-     sudo service docker start          # needed each time WSL starts if systemd is off
+     sudo apt update
+     sudo apt install -y docker.io docker-compose-v2 docker-buildx
+     sudo systemctl enable --now docker   # if that says "System has not been booted with systemd": sudo service docker start
+     sudo usermod -aG docker $USER        # then type exit, open Ubuntu again
      ```
+     (The get.docker.com script also works but waits 20 s on WSL and prints nothing while it downloads:
+     do not press Ctrl+C.)
    Check: `docker version` shows a *Server* part, and `docker compose version` works.
 2. **Clone into your Linux home, not under `/mnt/c`** (Windows folders are much slower for Docker builds
    and break file permissions):
