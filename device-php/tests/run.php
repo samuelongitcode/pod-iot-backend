@@ -121,6 +121,20 @@ pod_save_settings(['device_key' => 'pod_dk_abcd1234_secretsecret']);
 $st = pod_state(); $st['key_rejected'] = false; pod_save_state($st);
 check('new key: queued data delivered', pod_flush()['sent'] === 1);
 
+$good = 'pod_dk_abcd1234_secretsecret';
+$c = pod_check_key($api, 'POD-PHP-1', $good);
+$req = requests();
+$last = end($req);
+check('key check: right key is accepted, sends an EMPTY batch (no data stored)', $c['ok'] === true && $last['body']['readings'] === [], json_encode($c));
+$c = pod_check_key($api, 'POD-OTHER', $good);
+check('key check: key of another device is refused (403)', $c['ok'] === false && strpos($c['text'], 'ANOTHER device') !== false, json_encode($c));
+$c = pod_check_key($api, 'POD-PHP-1', 'pod_dk_wrong000_nope');
+check('key check: unknown key is refused (401)', $c['ok'] === false && strpos($c['text'], 'does not accept') !== false, json_encode($c));
+mode('down');
+$c = pod_check_key($api, 'POD-PHP-1', $good);
+check('key check: API down = could not check (not a refusal)', $c['ok'] === null, json_encode($c));
+mode('ok');
+
 $out = shell_exec(escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/../cron.php') . ' 2>&1');
 check('cron.php runs from the command line', strpos((string) $out, 'UTC') !== false, (string) $out);
 

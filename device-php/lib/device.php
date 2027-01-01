@@ -17,7 +17,7 @@
  */
 declare(strict_types=1);
 
-const POD_VERSION = '1.0.0';
+const POD_VERSION = '1.1.0';
 const POD_QUEUE_MAX = 2000;       // batches kept while the API is unreachable (oldest dropped beyond)
 const POD_LOG_MAX = 300;          // log lines kept
 
@@ -362,6 +362,27 @@ function pod_problem(array $r): string
         return "HTTP {$r['status']} $detail";
     }
     return "HTTP {$r['status']} " . substr(strip_tags((string) $b), 0, 200);
+}
+
+/**
+ * Asks the API whether this key may send for this device, without storing anything: an empty batch
+ * passes the key check first and is then refused as invalid (422). 401 = key unknown/revoked/expired,
+ * 403 = the key belongs to another device. Returns ['ok' => true|false|null (could not check), 'text' => ...].
+ */
+function pod_check_key(string $apiUrl, string $deviceId, string $key): array
+{
+    $url = pod_base_url($apiUrl) . '/api/v1/devices/' . rawurlencode($deviceId) . '/telemetry';
+    $r = pod_http('POST', $url, ['X-Device-Key: ' . $key], ['readings' => []]);
+    if ($r['status'] === 422 || $r['status'] === 400) {
+        return ['ok' => true, 'text' => "the API accepts this key for $deviceId"];
+    }
+    if ($r['status'] === 401) {
+        return ['ok' => false, 'text' => 'the API does not accept this key (mistyped, revoked, or replaced by Rotate key more than 24 h ago)'];
+    }
+    if ($r['status'] === 403) {
+        return ['ok' => false, 'text' => "this key belongs to ANOTHER device, not $deviceId. Use the Device ID the key was created for (see the device's API keys in the dashboard), or register a new device"];
+    }
+    return ['ok' => null, 'text' => 'could not check the key now: ' . pod_problem($r)];
 }
 
 // ------------------------------------------------------------------ sending

@@ -104,9 +104,14 @@ if ($in && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 throw new RuntimeException('Enter the API address first');
             }
             $r = pod_http('GET', "$url/health/ready");
-            flash($r['status'] === 200 ? 'ok' : 'err', $r['status'] === 200
-                ? "API reachable: $url answered in {$r['ms']} ms, database up"
-                : "API not reachable at $url: " . pod_problem($r));
+            if ($r['status'] !== 200) {
+                flash('err', "API not reachable at $url: " . pod_problem($r));
+            } elseif (!pod_configured($s) || pod_base_url($s['api_url']) !== $url) {
+                flash('ok', "API reachable: $url answered in {$r['ms']} ms, database up");
+            } else {
+                $check = pod_check_key($url, $s['device_id'], $s['device_key']);
+                flash($check['ok'] ? 'ok' : ($check['ok'] === false ? 'err' : 'warn'), "API reachable: $url answered in {$r['ms']} ms, database up. Device key: {$check['text']}.");
+            }
         } elseif ($a === 'mode') {
             $mode = (string) ($_POST['mode'] ?? '');
             if (!isset(pod_modes()[$mode])) {
@@ -148,18 +153,23 @@ if ($in && $_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!preg_match('/^pod_dk_[A-Za-z0-9]+_[A-Za-z0-9_-]+$/', $key)) {
                 throw new RuntimeException('That does not look like a device key (pod_dk_..._...)');
             }
-            pod_locked(function () use ($key) {
-                pod_save_settings([
-                    'api_url' => pod_base_url((string) $_POST['api_url']),
-                    'device_id' => strtoupper(trim((string) $_POST['device_id'])),
-                    'device_key' => $key,
-                ]);
+            $apiUrl = pod_base_url((string) $_POST['api_url']);
+            $deviceId = strtoupper(trim((string) $_POST['device_id']));
+            $check = pod_check_key($apiUrl, $deviceId, $key);
+            if ($check['ok'] === false) {
+                pod_log('error', "Key NOT saved: {$check['text']}");
+                throw new RuntimeException("Key not saved: {$check['text']}.");
+            }
+            pod_locked(function () use ($key, $apiUrl, $deviceId) {
+                pod_save_settings(['api_url' => $apiUrl, 'device_id' => $deviceId, 'device_key' => $key]);
                 $state = pod_state();
                 $state['key_rejected'] = false;
                 pod_save_state($state);
             });
-            pod_log('ok', 'Device key set by hand');
-            flash('ok', 'Saved. Press "Send a reading now" to check that the API accepts the key.');
+            pod_log('ok', "Device key set by hand: {$check['text']}");
+            flash($check['ok'] ? 'ok' : 'warn', $check['ok']
+                ? "Saved and checked: {$check['text']}."
+                : "Saved, but {$check['text']}. Press \"Test connection\" later.");
         } elseif ($a === 'unlink') {
             pod_locked(function () {
                 pod_save_settings(['device_key' => '']);

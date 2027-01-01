@@ -17,7 +17,9 @@ UTC timestamps, and it keeps working when the API is down. It runs on any cPanel
      password, a device ID (e.g. `POD-PHP-001`), name, site → **Register and link**.
      The admin login is used once and is **not stored**; only the device key is kept.
    - **B. Paste a key**: register the device in the dashboard (Devices → Register device), copy
-     the one-time key, paste it here with the same device ID → **Save key**.
+     the one-time key, paste it here with the same device ID → **Save key**. The panel asks the API
+     first (an empty test batch, nothing is stored) and refuses a key that is wrong, revoked, or
+     belongs to another device ID. **Test connection** checks the stored key the same way.
 5. **Cron job** (sends automatically): cPanel → **Cron Jobs** → *Once per minute* → paste the
    command the panel shows, e.g.
    `php -q /home/USER/public_html/pod-device/cron.php >/dev/null 2>&1`
@@ -69,5 +71,6 @@ Open the dashboard (`/admin`): the device turns **ONLINE** and its readings appe
 | *Login failed: HTTP 401* | wrong admin email or password |
 | *already registered* | use **B**: Rotate key on the device's dashboard page and paste the new key |
 | *KEY REFUSED* | the key was revoked or rotated: paste the new key |
+| *Key not saved: this key belongs to ANOTHER device* | the Device ID must be the one the key was made for (the dashboard shows the key prefix under API keys on each device page) |
 | *Cron job NEVER RAN / LATE* | add or fix the cron job; try the `curl` form if `php` is not found |
 | *Cannot write … data* | give the `data` folder write permission (755) in File Manager |

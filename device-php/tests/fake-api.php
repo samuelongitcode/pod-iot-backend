@@ -21,9 +21,11 @@ if ($path === '/api/v1/devices' && ($_SERVER['HTTP_AUTHORIZATION'] ?? '') === 'B
     http_response_code(201);
     echo json_encode(['device' => ['deviceId' => strtoupper($body['deviceId'])], 'apiKey' => 'pod_dk_abcd1234_secretsecret']); exit;
 }
-if (preg_match('#^/api/v1/devices/([^/]+)/telemetry$#', $path)) {
+if (preg_match('#^/api/v1/devices/([^/]+)/telemetry$#', $path, $m)) {
     if (($_SERVER['HTTP_X_DEVICE_KEY'] ?? '') !== 'pod_dk_abcd1234_secretsecret') { http_response_code(401); echo '{"detail":"Invalid device key"}'; exit; }
+    if ($m[1] === 'POD-OTHER') { http_response_code(403); echo '{"detail":"This key is not allowed to submit telemetry for this device"}'; exit; }
     if ($mode === 'down') { http_response_code(503); echo '{"detail":"down"}'; exit; }
+    if (empty($body['readings'])) { http_response_code(422); echo '{"detail":"Invalid telemetry envelope"}'; exit; }
     if ($mode === 'ratelimit') { http_response_code(429); header('Retry-After: 7'); echo '{"detail":"slow down"}'; exit; }
     if ($mode === 'reject') { http_response_code(422); echo '{"detail":"Invalid telemetry envelope","errors":[{"field":"body","messages":["bad"]}]}'; exit; }
     $seen = "$dir/idem-" . preg_replace('/[^a-f0-9-]/', '', $_SERVER['HTTP_IDEMPOTENCY_KEY'] ?? 'none');
