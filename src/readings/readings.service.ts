@@ -2,9 +2,21 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { DevicesService } from '../devices/devices.service';
 import { PrismaService } from '../prisma/prisma.service';
-import { QuarantineQuery, ReadingsQuery } from './readings.dto';
+import { QuarantineQuery, ReadingsQuery, ReadingStatsQuery } from './readings.dto';
 
 const MAX_RANGE_MS = 31 * 86_400_000;
+const MAX_STATS_RANGE_MS = 92 * 86_400_000;
+/** Bucket sizes a chart reads well at (seconds). */
+const BUCKETS = [10, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400];
+
+interface BucketRow {
+  parameter: string;
+  t: Date;
+  min: number;
+  avg: number;
+  max: number;
+  n: number;
+}
 
 interface Cursor {
   t: number; // recordedAt in ms
@@ -72,6 +84,76 @@ export class ReadingsService {
         to: to.toISOString(),
         order: q.order,
       },
+    };
+  }
+
+  /**
+   * Time-bucketed statistics in ONE aggregate query on the (device_id, recorded_at) index: the chart
+   * gets at most `points` rows per parameter however many readings there are.
+   */
+  async stats(deviceUid: string, q: ReadingStatsQuery) {
+    const device = await this.devices.findOrThrow(deviceUid);
+    const to = q.to ? new Date(q.to) : new Date();
+    const from = q.from ? new Date(q.from) : new Date(to.getTime() - 86_400_000);
+    if (from >= to) throw new BadRequestException('from must be before to');
+    if (to.getTime() - from.getTime() > MAX_STATS_RANGE_MS) throw new BadRequestException('time range must not exceed 92 days');
+
+    const wanted = (to.getTime() - from.getTime()) / 1000 / q.points;
+    // 5% tolerance: "the last hour" measured a few ms late must not jump to the next bucket size
+    const bucketSec = BUCKETS.find((b) => b * 1.05 >= wanted) ?? BUCKETS[BUCKETS.length - 1];
+    const parameterFilter = q.parameter ? Prisma.sql`AND parameter = ${q.parameter}` : Prisma.empty;
+
+    const [rows, totals, params, rules] = await Promise.all([
+      this.prisma.$queryRaw<BucketRow[]>`
+        SELECT parameter,
+               to_timestamp(floor(extract(epoch FROM recorded_at) / ${bucketSec}) * ${bucketSec}) AS t,
+               min(value) AS min, avg(value) AS avg, max(value) AS max, count(*)::int AS n
+        FROM readings
+        WHERE device_id = ${device.id}::uuid AND recorded_at >= ${from} AND recorded_at < ${to} ${parameterFilter}
+        GROUP BY 1, 2
+        ORDER BY 1, 2`,
+      this.prisma.$queryRaw<{ parameter: string; n: number; min: number; avg: number; max: number; first: Date; last: Date; lastValue: number }[]>`
+        SELECT DISTINCT ON (parameter) parameter,
+               count(*) OVER w::int AS n, min(value) OVER w AS min, avg(value) OVER w AS avg, max(value) OVER w AS max,
+               min(recorded_at) OVER w AS first, recorded_at AS last, value AS "lastValue"
+        FROM readings
+        WHERE device_id = ${device.id}::uuid AND recorded_at >= ${from} AND recorded_at < ${to} ${parameterFilter}
+        WINDOW w AS (PARTITION BY parameter)
+        ORDER BY parameter, recorded_at DESC`,
+      this.prisma.parameter.findMany(),
+      this.prisma.alertRule.findMany({
+        where: { isActive: true, OR: [{ deviceId: null }, { deviceId: device.id }], ...(q.parameter ? { parameter: q.parameter } : {}) },
+        orderBy: { threshold: 'asc' },
+      }),
+    ]);
+
+    const catalog = new Map(params.map((p) => [p.name, p]));
+    const round = (v: number) => Math.round(Number(v) * 1e4) / 1e4;
+    return {
+      deviceId: device.deviceUid,
+      from: from.toISOString(),
+      to: to.toISOString(),
+      bucketSeconds: bucketSec,
+      parameters: totals.map((tot) => ({
+        parameter: tot.parameter,
+        displayName: catalog.get(tot.parameter)?.displayName ?? tot.parameter,
+        unit: catalog.get(tot.parameter)?.canonicalUnit ?? '',
+        stats: {
+          count: tot.n,
+          min: round(tot.min),
+          avg: round(tot.avg),
+          max: round(tot.max),
+          last: round(tot.lastValue),
+          firstAt: tot.first,
+          lastAt: tot.last,
+        },
+        thresholds: rules
+          .filter((r) => r.parameter === tot.parameter)
+          .map((r) => ({ name: r.name, operator: r.operator, threshold: r.threshold, severity: r.severity, deviceOnly: !!r.deviceId })),
+        series: rows
+          .filter((r) => r.parameter === tot.parameter)
+          .map((r) => ({ t: r.t, min: round(r.min), avg: round(r.avg), max: round(r.max), count: r.n })),
+      })),
     };
   }
 

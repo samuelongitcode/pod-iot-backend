@@ -41,6 +41,33 @@ export class ReadingsQuery {
   cursor?: string;
 }
 
+export class ReadingStatsQuery {
+  @ApiPropertyOptional({ description: 'Only this parameter, e.g. ph (empty = every parameter the device reported)' })
+  @IsOptional()
+  @Transform(toTrimmedLower)
+  @IsString()
+  @Matches(/^[a-z0-9_]{1,40}$/)
+  parameter?: string;
+
+  @ApiPropertyOptional({ description: 'Inclusive start, ISO 8601 (default: to - 24h)' })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  from?: string;
+
+  @ApiPropertyOptional({ description: 'Exclusive end, ISO 8601 (default: now)' })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  to?: string;
+
+  @ApiPropertyOptional({ default: 120, minimum: 10, maximum: 500, description: 'About how many time buckets (points) per parameter' })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(10)
+  @Max(500)
+  points: number = 120;
+}
+
 export class QuarantineQuery {
   @ApiPropertyOptional({ default: 50, minimum: 1, maximum: 200 })
   @IsOptional()

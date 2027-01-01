@@ -306,6 +306,27 @@ Keyset pagination on `(recordedAt, id)`: no gaps or repeats while new data arriv
 
 ## Alerts
 
+### GET /devices/{deviceId}/readings/stats
+
+Readings summarised per time bucket, for charts and analysis (used by the dashboard's device charts).
+One aggregate query: at most `points` rows per parameter, however many readings exist.
+
+Query: `parameter` (optional), `from` / `to` (ISO 8601, default last 24 h, at most 92 days), `points` (10-500, default 120).
+The bucket size is chosen from 10 s, 30 s, 1 min … 1 day so the range gives about `points` buckets.
+
+```json
+{
+  "deviceId": "POD-LOOP-001", "from": "…", "to": "…", "bucketSeconds": 300,
+  "parameters": [{
+    "parameter": "ph", "displayName": "pH", "unit": "pH",
+    "stats": { "count": 288, "min": 6.95, "avg": 7.27, "max": 9.16, "last": 7.21, "firstAt": "…", "lastAt": "…" },
+    "thresholds": [{ "name": "pH too high", "operator": "GT", "threshold": 8.5, "severity": "WARNING", "deviceOnly": false }],
+    "series": [{ "t": "2027-01-01T10:00:00.000Z", "min": 7.1, "avg": 7.22, "max": 7.35, "count": 5 }]
+  }]
+}
+```
+Buckets without readings are absent (the device was silent): charts show a gap, not a line.
+
 ### GET /alerts
 
 Query: `status` (`OPEN|ACKNOWLEDGED|RESOLVED`), `severity` (`INFO|WARNING|CRITICAL`), `type` (`THRESHOLD|OFFLINE`), `deviceId`, `page`, `limit` (≤100). Newest first.

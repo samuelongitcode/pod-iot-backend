@@ -265,6 +265,7 @@
           ${isAdmin() ? `<div class="row"><button data-action="rotate" data-id="${esc(d.deviceId)}">Rotate key</button></div>` : ''}
         </div>
       </div>
+      ${chartsCard(d.deviceId)}
       <div class="card">
         <h2>Readings</h2>
         <form class="row" id="readingForm" data-id="${esc(d.deviceId)}">
@@ -285,7 +286,7 @@
       </div>`;
     readingQuery.cursor = null;
     readingQuery.history = [];
-    await loadReadings(d.deviceId);
+    await Promise.all([loadReadings(d.deviceId), loadCharts(d.deviceId).catch((e) => ($('#charts').textContent = e.message))]);
   }
 
   async function loadReadings(id, cursor = null) {
@@ -317,7 +318,146 @@
     $('#devSeen').textContent = fmt(d.lastSeenAt);
     $('#devAlerts').textContent = d.openAlerts;
     if (!readingQuery.viewing && !readingQuery.to) await loadReadings(id);
+    if (++chartState.tick % 3 === 0) await loadCharts(id); // charts every 30 s
   }
+
+  // ------------------------------------------------------------------ charts (device page)
+  // One small chart per parameter (units differ, so never two on one axis): min-max band,
+  // average line, the alert thresholds that apply to this device, crosshair + tooltip.
+
+  const RANGES = { '1h': 3600e3, '6h': 6 * 3600e3, '24h': 24 * 3600e3, '7d': 7 * 86400e3, '30d': 30 * 86400e3 };
+  const chartState = { range: '6h', data: null, tick: 0 };
+  const THRESHOLD_COLOR = { CRITICAL: '#c62828', WARNING: '#e39b00', INFO: '#57606a' };
+  const THRESHOLD_ICON = { CRITICAL: '⛔', WARNING: '⚠', INFO: 'ℹ' };
+  const OPS = { GT: '>', GTE: '≥', LT: '<', LTE: '≤' };
+
+  function chartsCard(id) {
+    return `<div class="card"><h2>Charts</h2>
+      <div class="row ranges">${Object.keys(RANGES).map((r) =>
+        `<button data-action="chartRange" data-id="${esc(id)}" data-range="${r}" class="${r === chartState.range ? 'on' : ''}">${r === '1h' ? 'Last hour' : 'Last ' + r}</button>`).join('')}
+        <span class="muted" id="chartInfo"></span></div>
+      <div id="charts" class="charts"><p class="muted">Loading…</p></div></div>`;
+  }
+
+  async function loadCharts(id) {
+    const box = $('#charts');
+    if (!box) return;
+    box.style.opacity = '0.5'; // refetch keeps the previous frame
+    const to = new Date();
+    const from = new Date(to.getTime() - RANGES[chartState.range]);
+    const data = await api('GET', `/devices/${encodeURIComponent(id)}/readings/stats?from=${from.toISOString()}&to=${to.toISOString()}&points=120`);
+    if (!$('#charts')) return;
+    chartState.data = data;
+    box.style.opacity = '';
+    const bucket = data.bucketSeconds >= 3600 ? `${data.bucketSeconds / 3600} h` : data.bucketSeconds >= 60 ? `${data.bucketSeconds / 60} min` : `${data.bucketSeconds} s`;
+    $('#chartInfo').textContent = `each point = ${bucket}: line = average, band = min to max`;
+    if (!data.parameters.length) { box.innerHTML = '<p class="muted">No readings in this period.</p>'; return; }
+    box.innerHTML = data.parameters.map((p, i) => `
+      <div class="chart">
+        <div class="chead"><b>${esc(p.displayName)}</b> <span class="muted">${esc(p.unit)}</span>
+          <span class="cstats">last <b>${esc(fmtNum(p.stats.last))}</b> · min ${esc(fmtNum(p.stats.min))} · avg ${esc(fmtNum(p.stats.avg))} · max ${esc(fmtNum(p.stats.max))} · ${esc(p.stats.count)} readings</span></div>
+        <div class="cwrap" data-chart="${i}">${chartSvg(p, data)}<div class="ctip" hidden></div></div>
+      </div>`).join('');
+  }
+
+  const fmtNum = (v) => (Math.abs(v) >= 1000 ? Math.round(v).toLocaleString() : Number(v.toPrecision(4)).toString());
+
+  function niceTicks(lo, hi, count = 4) {
+    const span = hi - lo || Math.abs(hi) || 1;
+    const raw = span / count;
+    const mag = 10 ** Math.floor(Math.log10(raw));
+    const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw);
+    const start = Math.floor(lo / step) * step;
+    const ticks = [];
+    for (let v = start; v <= hi + step * 0.001; v += step) ticks.push(Number(v.toFixed(10)));
+    if (ticks[ticks.length - 1] < hi) ticks.push(Number((ticks[ticks.length - 1] + step).toFixed(10)));
+    return ticks;
+  }
+
+  const W = 640, H = 210, M = { l: 48, r: 12, t: 12, b: 26 };
+
+  function chartGeometry(p, data) {
+    const t0 = new Date(data.from).getTime(), t1 = new Date(data.to).getTime();
+    const vals = p.series.flatMap((s) => [s.min, s.max]).concat(p.thresholds.map((t) => t.threshold));
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    if (lo === hi) { lo -= 1; hi += 1; }
+    const pad = (hi - lo) * 0.08;
+    const ticks = niceTicks(lo - pad, hi + pad);
+    const y0 = ticks[0], y1 = ticks[ticks.length - 1];
+    const x = (t) => M.l + ((t - t0) / (t1 - t0)) * (W - M.l - M.r);
+    const y = (v) => H - M.b - ((v - y0) / (y1 - y0)) * (H - M.t - M.b);
+    return { t0, t1, ticks, x, y };
+  }
+
+  function chartSvg(p, data) {
+    const g = chartGeometry(p, data);
+    const half = (data.bucketSeconds * 1000) / 2;
+    const pts = p.series.map((s) => ({ ...s, ms: new Date(s.t).getTime() + half }));
+    // break the line where buckets are missing (device silent): never draw data that was not there
+    const segs = [];
+    pts.forEach((pt, i) => {
+      if (!i || pt.ms - pts[i - 1].ms > data.bucketSeconds * 1000 * 2.5) segs.push([]);
+      segs[segs.length - 1].push(pt);
+    });
+    const line = (seg) => seg.map((s, i) => `${i ? 'L' : 'M'}${g.x(s.ms).toFixed(1)},${g.y(s.avg).toFixed(1)}`).join('');
+    const band = (seg) => seg.map((s, i) => `${i ? 'L' : 'M'}${g.x(s.ms).toFixed(1)},${g.y(s.max).toFixed(1)}`).join('') +
+      seg.slice().reverse().map((s) => `L${g.x(s.ms).toFixed(1)},${g.y(s.min).toFixed(1)}`).join('') + 'Z';
+    const span = g.t1 - g.t0;
+    const xTicks = Array.from({ length: 5 }, (_, i) => g.t0 + (span * (i + 0.5)) / 5);
+    const xLabel = (t) => span <= 86400e3 ? new Date(t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short' }) + (span <= 7 * 86400e3 ? ' ' + new Date(t).toLocaleTimeString([], { hour: '2-digit' }) : '');
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(p.displayName)} over time">
+      ${g.ticks.map((v) => `<line x1="${M.l}" x2="${W - M.r}" y1="${g.y(v)}" y2="${g.y(v)}" class="grid"/>
+        <text x="${M.l - 6}" y="${g.y(v) + 4}" class="ax" text-anchor="end">${esc(fmtNum(v))}</text>`).join('')}
+      ${xTicks.map((t) => `<text x="${g.x(t)}" y="${H - 7}" class="ax" text-anchor="middle">${esc(xLabel(t))}</text>`).join('')}
+      ${segs.map((s) => `<path d="${band(s)}" class="band"/>`).join('')}
+      ${segs.map((s) => s.length > 1 ? `<path d="${line(s)}" class="avg"/>` : `<circle cx="${g.x(s[0].ms)}" cy="${g.y(s[0].avg)}" r="4" class="dot"/>`).join('')}
+      ${p.thresholds.map((t) => `<line x1="${M.l}" x2="${W - M.r}" y1="${g.y(t.threshold)}" y2="${g.y(t.threshold)}" stroke="${THRESHOLD_COLOR[t.severity]}" class="thr"/>
+        <text x="${W - M.r - 4}" y="${g.y(t.threshold) - 4}" class="thrl" text-anchor="end">${THRESHOLD_ICON[t.severity]} ${esc(t.name)} ${OPS[t.operator]} ${esc(t.threshold)}</text>`).join('')}
+      <line class="cross" x1="0" x2="0" y1="${M.t}" y2="${H - M.b}" visibility="hidden"/>
+      <rect class="hit" x="${M.l}" y="0" width="${W - M.l - M.r}" height="${H}" fill="transparent"/>
+    </svg>`;
+  }
+
+  // crosshair: snaps to the nearest bucket; the tooltip lists average (strong), min, max and count
+  document.addEventListener('pointermove', (ev) => {
+    const wrap = ev.target.closest?.('.cwrap');
+    document.querySelectorAll('.cwrap').forEach((w) => {
+      if (w === wrap) return;
+      w.querySelector('.cross')?.setAttribute('visibility', 'hidden');
+      const tip = w.querySelector('.ctip'); if (tip) tip.hidden = true;
+    });
+    if (!wrap || !chartState.data) return;
+    const p = chartState.data.parameters[Number(wrap.dataset.chart)];
+    if (!p || !p.series.length) return;
+    const svg = wrap.querySelector('svg');
+    const box = svg.getBoundingClientRect();
+    const vx = ((ev.clientX - box.left) / box.width) * W;
+    const g = chartGeometry(p, chartState.data);
+    const half = (chartState.data.bucketSeconds * 1000) / 2;
+    let best = null;
+    for (const s of p.series) {
+      const d = Math.abs(g.x(new Date(s.t).getTime() + half) - vx);
+      if (!best || d < best.d) best = { s, d };
+    }
+    if (best.d > 40) return;
+    const sx = g.x(new Date(best.s.t).getTime() + half);
+    const cross = svg.querySelector('.cross');
+    cross.setAttribute('x1', sx); cross.setAttribute('x2', sx); cross.setAttribute('visibility', 'visible');
+    const tip = wrap.querySelector('.ctip');
+    tip.replaceChildren();
+    const strong = document.createElement('b');
+    strong.textContent = `${fmtNum(best.s.avg)} ${p.unit}`;
+    const rest = document.createElement('div');
+    rest.textContent = best.s.count === 1 ? '1 reading' : `average of ${best.s.count} readings · min ${fmtNum(best.s.min)} · max ${fmtNum(best.s.max)}`;
+    const when = document.createElement('div');
+    when.className = 'muted';
+    when.textContent = new Date(best.s.t).toLocaleString();
+    tip.append(strong, rest, when);
+    tip.hidden = false;
+    const px = (sx / W) * box.width;
+    tip.style.left = `${Math.min(Math.max(px + 12, 0), box.width - 230)}px`;
+  });
 
   // ------------------------------------------------------------------ alerts
 
@@ -637,6 +777,11 @@
       toggleActive: () => run(api('PATCH', `/devices/${encodeURIComponent(id)}`, { isActive: el.dataset.active !== 'true' }).then(() => deviceDetail(id)), 'Device updated'),
       readNext: () => { readingQuery.history.push(readingQuery.cursor); run(loadReadings(id, readingQuery.cursor)); },
       readFirst: () => run(loadReadings(id)),
+      chartRange: () => {
+        chartState.range = el.dataset.range;
+        document.querySelectorAll('.ranges button').forEach((b) => b.classList.toggle('on', b === el));
+        run(loadCharts(id));
+      },
       ack: () => run(api('POST', `/alerts/${el.dataset.alert}/acknowledge`).then(() => show(current)), 'Acknowledged'),
       chTest: () => run(api('POST', `/notifications/channels/${id}/test`).then(() => setTimeout(() => show('notifications'), 6000)), 'Test queued; the worker sends it within a few seconds'),
       chToggle: () => run(api('PATCH', `/notifications/channels/${id}`, { isActive: el.dataset.active !== 'true' }).then(() => show('notifications')), 'Channel updated'),
