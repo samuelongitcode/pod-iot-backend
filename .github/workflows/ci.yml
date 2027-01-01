@@ -79,14 +79,24 @@ jobs:
       - run: python -m pytest -q
 
   php-device:
-    name: PHP device - lint and tests
+    # shared hosts run anything from PHP 7.4 to 8.3: test every one of them
+    name: PHP device - PHP ${{ matrix.php }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        php: ['7.4', '8.0', '8.1', '8.2', '8.3']
     defaults:
       run:
         working-directory: device-php
     steps:
       - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: curl, json
+          coverage: none
       - run: php -v
       - run: for f in *.php lib/*.php tests/*.php; do php -l "$f" || exit 1; done
       - run: php tests/run.php

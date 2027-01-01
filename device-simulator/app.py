@@ -146,6 +146,8 @@ async def send(device_id: str, mode: str) -> dict:
         body = {"deviceId": row["device_id"], "readings": sensor.breach_readings(now)}
     elif mode == "invalid":
         body = {"deviceId": row["device_id"], "readings": invalid_readings(now)}
+    elif mode == "malformed":
+        body = {"deviceId": row["device_id"], "readings": "not-a-list"}  # broken envelope: the whole request is refused
     elif mode == "duplicate":
         if row["device_id"] not in rt.last_sent:
             raise HTTPException(409, "Send something first, then retry it")
@@ -266,6 +268,17 @@ async def connect_device(body: ConnectIn, user: dict = Depends(current_user)):
     return {"deviceId": res.json()["deviceId"]}
 
 
+def set_local_interval(device_id: str, seconds: int, why: str) -> None:
+    """Changes how often the simulated device sends; a running device continues at the new pace."""
+    with closing(db()) as conn, conn:
+        conn.execute("UPDATE devices SET interval = ? WHERE device_id = ?", (seconds, device_id))
+    task = rt.tasks.get(device_id)
+    if task and not task.done():
+        task.cancel()
+        rt.tasks[device_id] = asyncio.create_task(run_loop(device_id, seconds))
+    add_log(device_id, {"mode": "interval", "status": "-", "response": f"now sending every {seconds} s ({why})"})
+
+
 def save(device_id: str, api_key: str, profile: str, interval: int) -> None:
     rt.views.pop(device_id, None)
     with closing(db()) as conn, conn:
@@ -294,6 +307,13 @@ async def list_devices(user: dict = Depends(current_user)):
         return cached[1] if cached else {"status": "UNKNOWN"}
 
     views = await asyncio.gather(*(api_view(r["device_id"]) for r in rows))
+    # the reporting interval is the API's setting: follow a change made in the dashboard
+    rows = [dict(r) for r in rows]
+    for r, v in zip(rows, views):
+        api_interval = v.get("reportingIntervalSec")
+        if isinstance(api_interval, int) and api_interval != r["interval"] and MIN_INTERVAL <= api_interval <= 3600:
+            set_local_interval(r["device_id"], api_interval, "changed in the dashboard")
+            r["interval"] = api_interval
     return [
         {
             "deviceId": r["device_id"],
@@ -314,6 +334,28 @@ async def start(device_id: str, _: dict = Depends(current_user)):
         rt.tasks[row["device_id"]] = asyncio.create_task(run_loop(row["device_id"], row["interval"]))
         add_log(row["device_id"], {"mode": "start", "status": "-", "response": f"sending every {row['interval']} s"})
     return {"running": True}
+
+
+class IntervalIn(BaseModel):
+    seconds: int = Field(ge=MIN_INTERVAL, le=3600)
+
+
+@app.post("/sim/devices/{device_id}/interval")
+async def change_interval(device_id: str, body: IntervalIn, user: dict = Depends(current_user)):
+    """Sets the reporting interval in the API (so ONLINE/STALE/OFFLINE use it) and in the simulated device."""
+    row = get_device(device_id)
+    res = await rt.client.patch(
+        f"/api/v1/devices/{row['device_id']}",
+        json={"reportingIntervalSec": body.seconds},
+        headers={"Authorization": user["auth"]},
+    )
+    if res.status_code == 403:
+        raise HTTPException(403, "Only an admin can change a device's reporting interval")
+    if res.status_code != 200:
+        raise HTTPException(res.status_code, res.json().get("detail", "API refused the change"))
+    rt.views.pop(row["device_id"], None)
+    set_local_interval(row["device_id"], body.seconds, "changed here")
+    return {"interval": body.seconds}
 
 
 @app.post("/sim/devices/{device_id}/stop")

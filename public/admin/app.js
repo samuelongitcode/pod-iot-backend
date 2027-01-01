@@ -215,6 +215,22 @@
       <div class="row"><button class="primary" data-action="copy">Copy key</button><button data-action="close">I stored it</button></div>`);
   }
 
+  let editing = null;
+  function editForm(d) {
+    editing = d.deviceId;
+    openModal(`
+      <h2>Edit ${esc(d.deviceId)}</h2>
+      <form id="editForm">
+        <label>Name<input name="name" required maxlength="120" value="${esc(d.name)}"></label>
+        <label>Site<input name="site" required maxlength="120" value="${esc(d.site)}"></label>
+        <label>Location<input name="location" maxlength="200" value="${esc(d.location || '')}"></label>
+        <label>Reporting interval (seconds, 5 to 86400)<input name="reportingIntervalSec" type="number" min="5" max="86400" required value="${esc(d.reportingIntervalSec)}"></label>
+        <p class="hint">How often the device is expected to report. ONLINE = seen within 2× this, OFFLINE (with an alert) after 5×.
+          Change it on the device too (the simulator follows this setting by itself), or its status will be wrong.</p>
+        <div class="row"><button class="primary" type="submit">Save</button><button type="button" data-action="close">Cancel</button></div>
+      </form>`);
+  }
+
   const readingQuery = { parameter: '', from: '', to: '', order: 'desc', cursor: null, history: [] };
 
   async function deviceDetail(id) {
@@ -233,7 +249,8 @@
             <tr><th>Open alerts</th><td id="devAlerts">${esc(d.openAlerts)}</td></tr>
             <tr><th>Metadata</th><td><pre>${esc(JSON.stringify(d.metadata))}</pre></td></tr>
           </table>
-          ${isAdmin() ? `<div class="row"><button data-action="toggleActive" data-id="${esc(d.deviceId)}" data-active="${d.isActive}">${d.isActive ? 'Disable device' : 'Enable device'}</button></div>` : ''}
+          ${isAdmin() ? `<div class="row"><button data-action="editDevice" data-id="${esc(d.deviceId)}">Edit</button>
+            <button data-action="toggleActive" data-id="${esc(d.deviceId)}" data-active="${d.isActive}">${d.isActive ? 'Disable device' : 'Enable device'}</button></div>` : ''}
         </div>
         <div class="card">
           <h2>Latest values</h2>
@@ -616,6 +633,7 @@
         api('POST', `/devices/${encodeURIComponent(id)}/keys/rotate`).then((r) => showKey('New key for ' + id, r.apiKey)).catch((e) => toast(e.message)),
       revoke: () => confirm('Revoke this key now? The device stops being accepted immediately.') &&
         run(api('DELETE', `/devices/${encodeURIComponent(id)}/keys/${el.dataset.key}`).then(() => deviceDetail(id)), 'Key revoked'),
+      editDevice: () => api('GET', '/devices/' + encodeURIComponent(id)).then(editForm).catch((e) => toast(e.message)),
       toggleActive: () => run(api('PATCH', `/devices/${encodeURIComponent(id)}`, { isActive: el.dataset.active !== 'true' }).then(() => deviceDetail(id)), 'Device updated'),
       readNext: () => { readingQuery.history.push(readingQuery.cursor); run(loadReadings(id, readingQuery.cursor)); },
       readFirst: () => run(loadReadings(id)),
@@ -644,6 +662,13 @@
     const f = ev.target;
     if (f.id === 'loginForm') return login(f);
     if (f.id === 'registerForm') return register(f);
+    if (f.id === 'editForm') {
+      const body = { name: f.name.value.trim(), site: f.site.value.trim(), reportingIntervalSec: Number(f.reportingIntervalSec.value) };
+      if (f.location.value.trim()) body.location = f.location.value.trim();
+      return api('PATCH', '/devices/' + encodeURIComponent(editing), body)
+        .then(() => { $('#modal').hidden = true; toast('Device updated'); return deviceDetail(editing); })
+        .catch((e) => toast(e.message));
+    }
     if (f.id === 'deviceFilter') {
       Object.assign(deviceFilter, { q: f.q.value.trim(), site: f.site.value.trim(), status: f.status.value, page: 1 });
       return show('devices');
