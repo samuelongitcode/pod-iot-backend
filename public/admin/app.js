@@ -123,6 +123,9 @@
     }
     views[current](arg).catch((e) => toast(e.message));
     if (current === 'overview') timer = setInterval(() => overview().catch(() => {}), 10000);
+    // lists follow the fleet too: new devices / alerts and status changes appear without a reload
+    if (current === 'devices') timer = setInterval(() => devicesBody().catch(() => {}), DEVICE_REFRESH_MS);
+    if (current === 'alerts') timer = setInterval(() => alertsBody().catch(() => {}), DEVICE_REFRESH_MS);
   }
 
   // ------------------------------------------------------------------ overview
@@ -146,9 +149,6 @@
   const deviceFilter = { q: '', site: '', status: '', page: 1 };
 
   async function devices() {
-    const qs = new URLSearchParams({ page: deviceFilter.page, limit: 20 });
-    for (const k of ['q', 'site', 'status']) if (deviceFilter[k]) qs.set(k, deviceFilter[k]);
-    const res = await api('GET', '/devices?' + qs);
     $('#main').innerHTML = `
       <div class="card">
         <h2>Devices</h2>
@@ -161,10 +161,21 @@
           ${isAdmin() ? '<button type="button" class="primary" data-action="register">Register device</button>' : ''}
         </form>
       </div>
-      <div class="card">
+      <div class="card"><div id="liveLine" class="liveline"></div><div id="listBody" class="muted">Loading…</div></div>`;
+    await devicesBody();
+  }
+
+  async function devicesBody() {
+    const qs = new URLSearchParams({ page: deviceFilter.page, limit: 20 });
+    for (const k of ['q', 'site', 'status']) if (deviceFilter[k]) qs.set(k, deviceFilter[k]);
+    const res = await api('GET', '/devices?' + qs);
+    if (!$('#listBody')) return;
+    const fresh = listChanges('devices', qs, res.data, (d) => d.deviceId, (d) => [d.name, d.site, d.status, d.lastSeenAt, d.openAlerts].join('|'));
+    $('#listBody').className = '';
+    $('#listBody').innerHTML = `
         <table>
           <tr><th>Device</th><th>Name</th><th>Site</th><th>Status</th><th>Last seen</th><th>Open alerts</th></tr>
-          ${res.data.map((d) => `<tr class="click" data-device="${esc(d.deviceId)}">
+          ${res.data.map((d) => `<tr class="click${fresh.has(d.deviceId) ? ' fresh' : ''}" data-device="${esc(d.deviceId)}">
             <td><b>${esc(d.deviceId)}</b>${testTag(d)}</td><td>${esc(d.name)}</td><td>${esc(d.site)}</td><td>${badge(d.status)}</td>
             <td>${fmt(d.lastSeenAt)}</td><td>${esc(d.openAlerts)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No devices</td></tr>'}
         </table>
@@ -172,8 +183,8 @@
           <button data-action="page" data-delta="-1" ${res.meta.page <= 1 ? 'disabled' : ''}>Previous</button>
           <span class="muted">Page ${res.meta.page} of ${Math.max(res.meta.totalPages, 1)} · ${res.meta.total} devices</span>
           <button data-action="page" data-delta="1" ${res.meta.page >= res.meta.totalPages ? 'disabled' : ''}>Next</button>
-        </div>
-      </div>`;
+        </div>`;
+    liveLine();
   }
 
   function registerForm() {
@@ -334,21 +345,43 @@
     }).join('') || '<tr><td class="muted">No readings yet</td></tr>';
   }
 
+  /** Lists (devices, alerts): rows that are new or changed since the previous refresh of the same view. */
+  const listLive = { key: '', sigs: null, at: 0, changed: null, noun: '' };
+  function listChanges(noun, qs, rows, idOf, sigOf) {
+    const key = noun + '?' + qs;
+    const prev = listLive.key === key ? listLive.sigs : null;
+    const sigs = new Map(rows.map((r) => [idOf(r), sigOf(r)]));
+    const fresh = new Set(prev ? [...sigs].filter(([id, sig]) => prev.get(id) !== sig).map(([id]) => id) : []);
+    Object.assign(listLive, { key, sigs, at: Date.now(), changed: prev ? fresh.size : null, noun });
+    return fresh;
+  }
+
   /** "● LIVE · 3 new readings · updated 5 s ago", or why the table is paused. Re-drawn every second. */
   function liveLine() {
     const el = $('#liveLine');
     if (!el) return;
+    if ($('#listBody')) {
+      const n = listLive.changed;
+      const one = listLive.noun === 'devices' ? 'device' : 'alert';
+      const what = n === null ? `watching for new or changed ${listLive.noun}` : n ? `${n} ${n === 1 ? one : listLive.noun} new or changed in the last update` : 'no changes in the last update';
+      paintLive(el, what, n, listLive.at);
+      return;
+    }
     if (readingQuery.viewing || readingQuery.to) {
       el.className = 'liveline paused';
       el.textContent = `⏸ Paused: ${readingQuery.to ? 'a fixed "To" time is set' : 'you are on an older page'}. New readings are not added here. ${readingQuery.to ? 'Clear "To" and Search' : 'Press First page'} to follow live.`;
       return;
     }
-    const ago = Math.max(0, Math.round((Date.now() - live.at) / 1000));
+    const added = live.added === null ? 'watching for new readings' : live.added ? `${live.added} new reading${live.added === 1 ? '' : 's'} in the last update` : 'no new readings in the last update';
+    paintLive(el, added, live.added, live.at);
+  }
+
+  function paintLive(el, what, count, at) {
+    const ago = Math.max(0, Math.round((Date.now() - at) / 1000));
     const dot = document.createElement('span'); dot.className = 'dot';
     const txt = document.createElement('span');
-    const added = live.added === null ? 'watching for new readings' : live.added ? `${live.added} new reading${live.added === 1 ? '' : 's'} in the last update` : 'no new readings in the last update';
-    txt.textContent = ` LIVE · ${added} · updated ${ago} s ago · checks every 10 s`;
-    el.className = 'liveline' + (live.added ? ' got' : '');
+    txt.textContent = ` LIVE · ${what} · updated ${ago} s ago · checks every ${DEVICE_REFRESH_MS / 1000} s`;
+    el.className = 'liveline' + (count ? ' got' : '');
     el.replaceChildren(dot, txt);
   }
   setInterval(liveLine, 1000);
@@ -507,19 +540,16 @@
 
   const alertFilter = { status: 'OPEN', severity: '', type: '', deviceId: '', page: 1 };
 
-  function alertTable(list) {
+  function alertTable(list, fresh = new Set()) {
     if (!list.length) return '<p class="muted">No alerts.</p>';
     return `<table><tr><th>Opened</th><th>Device</th><th>Type</th><th>Severity</th><th>Status</th><th>Message</th><th>Count</th><th></th></tr>
-      ${list.map((a) => `<tr><td>${fmt(a.openedAt)}</td><td><a href="#devices/${esc(a.device.deviceUid)}">${esc(a.device.deviceUid)}</a></td>
+      ${list.map((a) => `<tr class="${fresh.has(a.id) ? 'fresh' : ''}"><td>${fmt(a.openedAt)}</td><td><a href="#devices/${esc(a.device.deviceUid)}">${esc(a.device.deviceUid)}</a></td>
         <td>${esc(a.type)}</td><td>${badge(a.severity)}</td><td>${badge(a.status)}</td><td>${esc(a.message)}</td><td>${esc(a.triggerCount)}</td>
         <td>${canOperate() && a.status === 'OPEN' ? `<button data-action="ack" data-alert="${esc(a.id)}">Acknowledge</button>` : ''}
             ${canOperate() && a.status !== 'RESOLVED' ? `<button data-action="resolve" data-alert="${esc(a.id)}">Resolve</button>` : ''}</td></tr>`).join('')}</table>`;
   }
 
   async function alerts() {
-    const qs = new URLSearchParams({ page: alertFilter.page, limit: 20 });
-    for (const k of ['status', 'severity', 'type', 'deviceId']) if (alertFilter[k]) qs.set(k, alertFilter[k]);
-    const res = await api('GET', '/alerts?' + qs);
     const sel = (name, values) => `<select name="${name}">${['', ...values].map((v) => `<option ${v === alertFilter[name] ? 'selected' : ''} value="${v}">${v || 'any'}</option>`).join('')}</select>`;
     $('#main').innerHTML = `
       <div class="card">
@@ -532,12 +562,24 @@
           <button type="submit">Filter</button>
         </form>
       </div>
-      <div class="card">${alertTable(res.data)}
+      <div class="card"><div id="liveLine" class="liveline"></div><div id="listBody" class="muted">Loading…</div></div>`;
+    await alertsBody();
+  }
+
+  async function alertsBody() {
+    const qs = new URLSearchParams({ page: alertFilter.page, limit: 20 });
+    for (const k of ['status', 'severity', 'type', 'deviceId']) if (alertFilter[k]) qs.set(k, alertFilter[k]);
+    const res = await api('GET', '/alerts?' + qs);
+    if (!$('#listBody')) return;
+    const fresh = listChanges('alerts', qs, res.data, (a) => a.id, (a) => JSON.stringify(a));
+    $('#listBody').className = '';
+    $('#listBody').innerHTML = `${alertTable(res.data, fresh)}
         <div class="row">
           <button data-action="alertPage" data-delta="-1" ${res.meta.page <= 1 ? 'disabled' : ''}>Previous</button>
           <span class="muted">Page ${res.meta.page} of ${Math.max(res.meta.totalPages, 1)} · ${res.meta.total} alerts</span>
           <button data-action="alertPage" data-delta="1" ${res.meta.page >= res.meta.totalPages ? 'disabled' : ''}>Next</button>
-        </div></div>`;
+        </div>`;
+    liveLine();
   }
 
   // ------------------------------------------------------------------ rules and users
