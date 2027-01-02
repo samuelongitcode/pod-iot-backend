@@ -160,6 +160,7 @@ The script stops with **ERROR** and a **Fix** line. The full Docker output is in
 | `Docker is not installed` | – | Install Docker (step 1). |
 | `Docker is installed but not running` / `error during connect` / `Cannot connect to the Docker daemon` | Docker Desktop is closed or still starting | Open Docker Desktop, wait for **Engine running**, run again. Linux: `sudo systemctl start docker`. |
 | `this user may not use Docker` / `permission denied … docker.sock` | Linux user not in the docker group | `sudo usermod -aG docker $USER`, log out and in (or run with `sudo`). |
+| `failed to solve: image "docker.io/library/pod-iot-backend:latest": already exists` | Older code built one image three times in parallel (Docker 29 / containerd image store) | `git pull`, then `bash scripts/setup.sh` again. |
 | `migrate` exits 1 with `P1001: Can't reach database server at db:5432` | Database still starting (older versions checked it too early on the first start) | `git pull`, then `bash scripts/setup.sh` again (or just run it again). |
 | `Docker Compose v2 is missing` / only `docker-compose` v1 | Old Docker | Update Docker Desktop · Linux: `sudo apt-get install docker-compose-plugin`. |
 | `$'\r': command not found` / `pipefail: invalid option` / `this file has Windows line endings` | The scripts were saved with Windows line endings | Windows: use `scripts\setup.cmd`. Bash: `sed -i 's/\r$//' scripts/*.sh`. |

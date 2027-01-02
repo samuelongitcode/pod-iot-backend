@@ -63,6 +63,10 @@ diagnose() {
   if grep -qiE "no space left on device" "$f"; then
     echo "Fix: the disk is full. Free space (docker system prune -a) or give Docker Desktop more disk, then run again."
   fi
+  if grep -qiE 'image ".*": already exists' "$f"; then
+    echo "Fix: an older copy of this project built one image three times at once (Docker 29). Update the code:"
+    echo "     git pull   then run again (the image is now built once)."
+  fi
   if grep -qiE "pull access denied|repository does not exist" "$f"; then
     echo "Fix: Docker tried to download an image that is built locally. Update Docker Desktop / the compose plugin"
     echo "     (docker compose version should be 2.20 or newer), then run again."

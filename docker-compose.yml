@@ -43,8 +43,10 @@ services:
     restart: "no"
 
   api:
-    build: { context: ., target: runtime }  # same image as migrate (cached); never pulled from a registry
+    # built once by the migrate service (parallel builds of one tag fail on Docker 29 with the containerd
+    # image store: "image already exists"); local image only, never pulled from a registry
     image: pod-iot-backend:latest
+    pull_policy: never
     <<: *app-env
     restart: unless-stopped
     command: ["node", "dist/main.js"]
@@ -59,8 +61,10 @@ services:
       retries: 5
 
   worker:
-    build: { context: ., target: runtime }  # same image as migrate (cached); never pulled from a registry
+    # built once by the migrate service (parallel builds of one tag fail on Docker 29 with the containerd
+    # image store: "image already exists"); local image only, never pulled from a registry
     image: pod-iot-backend:latest
+    pull_policy: never
     <<: *app-env
     restart: unless-stopped
     command: ["node", "dist/worker.js"]

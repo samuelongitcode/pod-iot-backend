@@ -47,6 +47,8 @@ function Diagnose($file) {
     Write-Host "Fix: an old database from an earlier install has another password. Start clean: scripts\setup.cmd -Reset" }
   if ($t -match 'no space left on device') {
     Write-Host "Fix: Docker's disk is full: Docker Desktop > Settings > Resources (more disk), or run: docker system prune -a" }
+  if ($t -match 'image ".*": already exists') {
+    Write-Host "Fix: an older copy of this project built one image three times at once. Run: git pull   then run again." }
   if ($t -match 'pull access denied|repository does not exist') {
     Write-Host "Fix: update Docker Desktop (docker compose version 2.20 or newer), then run again." }
   if ($t -match 'TLS handshake timeout|i/o timeout|failed to resolve source metadata|ENOTFOUND|EAI_AGAIN|name resolution') {
