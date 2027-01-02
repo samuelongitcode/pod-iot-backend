@@ -9,9 +9,23 @@ Nothing else needs to be installed (no Node.js, no PostgreSQL, no Python).
 |---|---|
 | **Windows 10/11** | [Docker Desktop](https://docs.docker.com/desktop/install/windows-install/). Accept "Use WSL 2", restart when asked, open Docker Desktop and wait for **Engine running**. |
 | **Mac** (Intel or Apple silicon) | [Docker Desktop](https://docs.docker.com/desktop/install/mac-install/). Open it and wait for **Engine running**. |
-| **Linux** (Ubuntu/Debian) | `curl -fsSL https://get.docker.com \| sudo sh` then `sudo usermod -aG docker $USER` and log out/in. |
+| **Linux** (Ubuntu/Debian) and **WSL** | The prerequisites script below, or `curl -fsSL https://get.docker.com \| sudo sh` then `sudo usermod -aG docker $USER` and log out/in. |
 
 Git is optional: you can download the code as a ZIP instead.
+
+### A machine with nothing installed: `scripts/install-prereqs.sh`
+
+Installs Docker Engine + Compose v2 (+ buildx), git, curl, zip/unzip and openssl; skips what is already there.
+Ubuntu/Debian/WSL use the distribution's packages (Docker's official apt repository only where the distribution
+has no Compose v2 package, e.g. Debian 12); it waits for automatic updates that hold the apt lock, turns on
+systemd in WSL and adds you to the `docker` group. Mac: Homebrew + Docker Desktop.
+
+```bash
+# no git yet: download and run in one line (--clone also gets the code and runs setup.sh)
+curl -fsSL https://raw.githubusercontent.com/samuelongitcode/pod-iot-backend/main/scripts/install-prereqs.sh | bash -s -- --clone
+# already cloned
+bash scripts/install-prereqs.sh            # --check only reports what is missing
+```
 
 ## 2. Get the code
 
@@ -49,7 +63,8 @@ Open the dashboard and sign in with the ADMIN line.
 1. **Docker**, one of:
    - **Docker Desktop** on Windows: Settings → Resources → **WSL integration** → turn on your Ubuntu → Apply.
      Nothing to install inside Ubuntu.
-   - **Docker inside Ubuntu** (no Docker Desktop), from Ubuntu's own packages:
+   - **Docker inside Ubuntu** (no Docker Desktop): `bash scripts/install-prereqs.sh` (see above) does all of this, or by hand
+     from Ubuntu's own packages:
      ```bash
      sudo apt update
      sudo apt install -y docker.io docker-compose-v2 docker-buildx
@@ -110,6 +125,7 @@ The script stops with **ERROR** and a **Fix** line. The full Docker output is in
 | `Docker is not installed` | – | Install Docker (step 1). |
 | `Docker is installed but not running` / `error during connect` / `Cannot connect to the Docker daemon` | Docker Desktop is closed or still starting | Open Docker Desktop, wait for **Engine running**, run again. Linux: `sudo systemctl start docker`. |
 | `this user may not use Docker` / `permission denied … docker.sock` | Linux user not in the docker group | `sudo usermod -aG docker $USER`, log out and in (or run with `sudo`). |
+| `migrate` exits 1 with `P1001: Can't reach database server at db:5432` | Database still starting (older versions checked it too early on the first start) | `git pull`, then `bash scripts/setup.sh` again (or just run it again). |
 | `Docker Compose v2 is missing` / only `docker-compose` v1 | Old Docker | Update Docker Desktop · Linux: `sudo apt-get install docker-compose-plugin`. |
 | `$'\r': command not found` / `pipefail: invalid option` / `this file has Windows line endings` | The scripts were saved with Windows line endings | Windows: use `scripts\setup.cmd`. Bash: `sed -i 's/\r$//' scripts/*.sh`. |
 | `'bash' is not recognized` / `./scripts/setup.sh is not recognized` | Bash command typed in PowerShell/CMD | Use `scripts\setup.cmd`. |

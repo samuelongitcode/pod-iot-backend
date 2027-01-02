@@ -21,6 +21,7 @@ WhatsApp) through a transactional outbox, and serves readings, alerts and summar
 | [docs/postman_collection.json](docs/postman_collection.json) | Postman collection (login stores the token automatically) |
 | `/docs` on a running server | Swagger UI / OpenAPI generated from the code |
 | `/admin` on a running server | Operations dashboard: sign in, devices, keys, readings, alerts, rules, notifications, users |
+| [scripts/install-prereqs.sh](scripts/install-prereqs.sh) | Fresh machine: installs Docker + Compose v2, git, curl, zip (Ubuntu/Debian/WSL, Mac) |
 | [scripts/setup.sh](scripts/setup.sh) | One-command installation (random secrets, build, start, print logins) |
 | [.github/workflows/ci.yml](.github/workflows/ci.yml) | CI: format, lint, type check, audit, tests, image build + vulnerability scan |
 | [deploy/](deploy/auto-deploy.sh) | Pull-based CD: the server deploys `main` only after CI passed, with rollback |

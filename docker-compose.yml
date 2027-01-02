@@ -24,7 +24,9 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      # over TCP (-h 127.0.0.1): on the first start the image runs a temporary socket-only server while it
+      # creates the database, and a socket check would report healthy before other containers can connect
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -34,7 +36,8 @@ services:
     build: { context: ., target: runtime }
     image: pod-iot-backend:latest
     <<: *app-env
-    command: ["sh", "-c", "./node_modules/.bin/prisma migrate deploy && node dist/database/seed.js"]
+    # retries for slow machines (first start, WSL, laptops): the database may need a few more seconds
+    command: ["sh", "-c", "for i in 1 2 3 4 5 6 7 8 9 10; do ./node_modules/.bin/prisma migrate deploy && exec node dist/database/seed.js; echo \"migrate: attempt $$i failed, retrying in 3 s\"; sleep 3; done; exit 1"]
     depends_on:
       db: { condition: service_healthy }
     restart: "no"
