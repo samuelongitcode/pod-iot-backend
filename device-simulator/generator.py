@@ -57,6 +57,18 @@ PROFILES: dict[str, dict] = {
 }
 
 
+# Sensor states for showing the alert severities one at a time (the seeded rules): the device keeps
+# sending its normal values, and the state replaces or adds the one parameter that breaks a rule.
+SCENARIOS: dict[str, dict] = {
+    "normal": {"label": "Normal", "severity": None, "readings": []},
+    "ph_high": {"label": "pH high", "severity": "WARNING", "rule": "pH too high > 8.5", "readings": [("ph", 9.3, "pH")]},
+    "ph_low": {"label": "pH low", "severity": "WARNING", "rule": "pH too low < 6.5", "readings": [("ph", 6.1, "pH")]},
+    "hot": {"label": "Hot", "severity": "CRITICAL", "rule": "Water temperature high > 35", "readings": [("temperature", 38.5, "°C")]},
+    "low_oxygen": {"label": "Low oxygen", "severity": "CRITICAL", "rule": "Low dissolved oxygen < 4", "readings": [("dissolved_oxygen", 3.1, "mg/L")]},
+    "turbid": {"label": "Cloudy water", "severity": "INFO", "rule": "Turbidity high > 10", "readings": [("turbidity", 12.0, "NTU")]},
+}
+
+
 def generate_device(profile: str | None = None, rng: random.Random | None = None) -> dict:
     """A complete, valid registration payload with an auto-generated identifier."""
     rng = rng or random.Random()
@@ -97,6 +109,12 @@ class SensorState:
             self.values[s.parameter] = value
             readings.append(reading(s.parameter, round(value, 2), s.unit, at))
         return readings
+
+    def scenario_readings(self, scenario: str, at: datetime, rng: random.Random | None = None) -> list[dict]:
+        """Normal readings with the scenario's parameter replaced (or added) by a value that breaks a rule."""
+        override = {p: reading(p, v, u, at) for p, v, u in SCENARIOS[scenario]["readings"]}
+        normal = [r for r in self.next_readings(at, rng) if r["parameter"] not in override]
+        return normal + list(override.values())
 
     def breach_readings(self, at: datetime) -> list[dict]:
         """Values that break the seeded alert rules (pH > 8.5 or < 6.5, temperature > 35, DO < 4)."""

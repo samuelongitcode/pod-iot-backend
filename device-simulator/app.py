@@ -27,7 +27,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from generator import PROFILES, SensorState, generate_device, invalid_readings
+from generator import PROFILES, SCENARIOS, SensorState, generate_device, invalid_readings
 
 API_URL = os.environ.get("API_URL", "http://localhost:8780").rstrip("/")
 DB_PATH = os.environ.get("SIM_DB", str(Path(__file__).parent / "simulator.db"))
@@ -78,6 +78,7 @@ class Runtime:
         self.sensors: dict[str, SensorState] = {}
         self.logs: dict[str, deque] = {}
         self.last_sent: dict[str, tuple[str, dict]] = {}  # device -> (idempotency key, body)
+        self.scenarios: dict[str, str] = {}  # device -> sensor state (generator.SCENARIOS), default normal
         self.seq = int(time.time())
         self.client: httpx.AsyncClient | None = None
         self.me_cache: dict[str, tuple[float, dict]] = {}
@@ -139,7 +140,10 @@ async def send(device_id: str, mode: str) -> dict:
     idem = f"{row['device_id']}-{rt.seq}"
 
     if mode == "normal":
-        body = {"deviceId": row["device_id"], "readings": sensor.next_readings(now)}
+        scenario = rt.scenarios.get(row["device_id"], "normal")
+        body = {"deviceId": row["device_id"], "readings": sensor.scenario_readings(scenario, now)}
+        if scenario != "normal":
+            mode = f"normal ({SCENARIOS[scenario]['label']})"
     elif mode == "single":
         body = sensor.next_readings(now)[0]
     elif mode == "breach":
@@ -170,7 +174,7 @@ async def send(device_id: str, mode: str) -> dict:
     except httpx.HTTPError as exc:  # network failure: a real device would retry later
         answer, status, replayed = {"error": str(exc)}, 0, False
 
-    if mode in ("normal", "single", "breach", "invalid") and status == 200:
+    if (mode.startswith("normal") or mode in ("single", "breach", "invalid")) and status == 200:
         rt.last_sent[row["device_id"]] = (idem, body)
     rt.views.pop(row["device_id"], None)
     rt.overview = None
@@ -304,6 +308,12 @@ async def list_devices(user: dict = Depends(current_user)):
         if res.status_code == 200:
             rt.views[device_id] = (time.monotonic(), res.json())
             return res.json()
+        if res.status_code == 404:  # deleted permanently in the dashboard: stop sending, offer Forget
+            rt.views.pop(device_id, None)
+            task = rt.tasks.pop(device_id, None)
+            if task:
+                task.cancel()
+            return {"status": "DELETED", "name": "deleted in the API (press Forget)", "site": "-"}
         return cached[1] if cached else {"status": "UNKNOWN"}
 
     views = await asyncio.gather(*(api_view(r["device_id"]) for r in rows))
@@ -320,6 +330,7 @@ async def list_devices(user: dict = Depends(current_user)):
             "profile": r["profile"],
             "interval": r["interval"],
             "running": r["device_id"] in rt.tasks and not rt.tasks[r["device_id"]].done(),
+            "scenario": rt.scenarios.get(r["device_id"], "normal"),
             "keyPreview": r["api_key"][:20] + "...",
             "api": {k: v.get(k) for k in ("name", "site", "status", "lastSeenAt", "openAlerts", "latestReadings")},
         }
@@ -366,6 +377,27 @@ async def stop(device_id: str, _: dict = Depends(current_user)):
         task.cancel()
         add_log(row["device_id"], {"mode": "stop", "status": "-", "response": "device silent (goes OFFLINE after 5 x interval)"})
     return {"running": False}
+
+
+@app.get("/sim/scenarios")
+async def scenarios(_: dict = Depends(current_user)):
+    return [{"id": k, **{f: v.get(f) for f in ("label", "severity", "rule")}} for k, v in SCENARIOS.items()]
+
+
+class ScenarioIn(BaseModel):
+    scenario: str
+
+
+@app.post("/sim/devices/{device_id}/scenario")
+async def set_scenario(device_id: str, body: ScenarioIn, _: dict = Depends(current_user)):
+    """Sensor state for every following send (Start loop and Send once); sends once now so the change shows at once."""
+    if body.scenario not in SCENARIOS:
+        raise HTTPException(422, f"unknown sensor state {body.scenario}")
+    row = get_device(device_id)
+    rt.scenarios[row["device_id"]] = body.scenario
+    s = SCENARIOS[body.scenario]
+    add_log(row["device_id"], {"mode": "state", "status": "-", "response": f"sensor state: {s['label']}" + (f" (breaks '{s['rule']}' -> {s['severity']} alert)" if s["severity"] else " (alerts resolve after 2 normal readings)")})
+    return await send(row["device_id"], "normal")
 
 
 @app.post("/sim/devices/{device_id}/send/{mode}")

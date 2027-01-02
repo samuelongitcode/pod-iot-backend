@@ -1,9 +1,9 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
-import { ApiBearerAuth, ApiConflictResponse, ApiCreatedResponse, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiConflictResponse, ApiCreatedResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Role } from '@prisma/client';
 import { Roles } from '../common/decorators/roles.decorator';
 import { DevicesService } from './devices.service';
-import { CreateDeviceDto, ListDevicesQuery, UpdateDeviceDto } from './dto/device.dto';
+import { CreateDeviceDto, DeleteDeviceQuery, ListDevicesQuery, UpdateDeviceDto } from './dto/device.dto';
 
 @ApiTags('devices')
 @ApiBearerAuth()
@@ -33,6 +33,30 @@ export class DevicesController {
   @Patch(':deviceId')
   update(@Param('deviceId') deviceId: string, @Body() dto: UpdateDeviceDto) {
     return this.devices.update(deviceId, dto);
+  }
+
+  @Roles(Role.ADMIN)
+  @Post(':deviceId/archive')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Archive (soft delete): hidden from lists and counts, keys refused, open alerts resolved; restorable' })
+  archive(@Param('deviceId') deviceId: string) {
+    return this.devices.archive(deviceId);
+  }
+
+  @Roles(Role.ADMIN)
+  @Post(':deviceId/restore')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Restore from the archive (comes back DISABLED; enable it to accept telemetry again)' })
+  restore(@Param('deviceId') deviceId: string) {
+    return this.devices.restore(deviceId);
+  }
+
+  @Roles(Role.ADMIN)
+  @Delete(':deviceId')
+  @ApiOperation({ summary: 'Delete an ARCHIVED device permanently with all its data; ?confirm=<deviceId> is required' })
+  @ApiConflictResponse({ description: 'Device is not archived' })
+  remove(@Param('deviceId') deviceId: string, @Query() q: DeleteDeviceQuery) {
+    return this.devices.deletePermanently(deviceId, q.confirm);
   }
 
   @Roles(Role.ADMIN)

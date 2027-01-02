@@ -14,6 +14,7 @@ export interface DeviceRow {
   reportingIntervalSec: number;
   isActive: boolean;
   isTest: boolean;
+  archivedAt: Date | null;
   lastSeenAt: Date | null;
   createdAt: Date;
   status: DeviceStatus;
@@ -27,7 +28,9 @@ export class DevicesRepository {
 
   async list(query: ListDevicesQuery, factors: StatusFactors): Promise<{ rows: DeviceRow[]; total: number }> {
     const status = statusSql(factors);
-    const filters: Prisma.Sql[] = [Prisma.sql`TRUE`];
+    // the archive is its own list: archived devices never appear in the normal one
+    const archived = query.archived || query.status === 'ARCHIVED';
+    const filters: Prisma.Sql[] = [archived ? Prisma.sql`d.archived_at IS NOT NULL` : Prisma.sql`d.archived_at IS NULL`];
     if (query.site) filters.push(Prisma.sql`d.site = ${query.site}`);
     if (query.q) {
       const like = `%${query.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
@@ -41,7 +44,7 @@ export class DevicesRepository {
       SELECT x.*, count(*) OVER () AS total FROM (
         SELECT d.id, d.device_uid AS "deviceUid", d.name, d.site, d.location, d.metadata,
                d.reporting_interval_sec AS "reportingIntervalSec", d.is_active AS "isActive", d.is_test AS "isTest",
-               d.last_seen_at AS "lastSeenAt", d.created_at AS "createdAt",
+               d.archived_at AS "archivedAt", d.last_seen_at AS "lastSeenAt", d.created_at AS "createdAt",
                ${status} AS status,
                (SELECT count(*)::int FROM alerts a
                  WHERE a.device_id = d.id AND a.status IN ('OPEN', 'ACKNOWLEDGED')) AS "openAlerts"
@@ -49,7 +52,7 @@ export class DevicesRepository {
         WHERE ${where}
       ) x
       ${statusFilter}
-      ORDER BY x."deviceUid"
+      ORDER BY ${archived ? Prisma.sql`x."archivedAt" DESC,` : Prisma.empty} x."deviceUid"
       LIMIT ${query.limit} OFFSET ${offset}`;
 
     const total = rows.length ? Number(rows[0].total) : await this.countOnly(where, statusFilter, status);

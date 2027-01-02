@@ -31,12 +31,19 @@
   .tile span { font-size:12px; color:var(--mute); }
   .badge { display:inline-block; padding:1px 8px; border-radius:20px; font-size:12px; font-weight:600; color:#fff; background:var(--grey); }
   .ONLINE { background:var(--green); } .STALE { background:var(--amber); } .OFFLINE { background:var(--red); }
+  .ARCHIVED, .DELETED { background:#57606a; }
   .CRITICAL { background:var(--red); } .WARNING { background:var(--amber); } .INFO { background:var(--blue); }
   .dev { border:1px solid var(--line); border-radius:10px; padding:12px; margin-bottom:12px; background:#fff; }
   .dev .top { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
   .dev .top strong { font-size:15px; }
   .muted { color:var(--mute); font-size:12px; }
   .vals { display:flex; gap:14px; flex-wrap:wrap; margin-top:8px; font-size:13px; }
+  .states { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-top:8px; }
+  .states .st { padding:3px 9px; font-size:12px; border-radius:14px; }
+  .states .st small { font-size:10px; font-weight:700; opacity:.8; }
+  .states .st.on { background:#14202e; color:#fff; border-color:#14202e; }
+  .states .st.sev-INFO small { color:#1f6feb; } .states .st.sev-WARNING small { color:#9a5b00; } .states .st.sev-CRITICAL small { color:#c62828; }
+  .states .st.on small { color:#fff; }
   .vals div b { font-variant-numeric: tabular-nums; }
   .log { margin-top:10px; max-height:260px; overflow:auto; border-top:1px dashed var(--line); padding-top:8px; display:none; }
   .log.open { display:block; }
@@ -116,7 +123,10 @@
       <div class="card">
         <h2>What the buttons show</h2>
         <p class="muted"><b>Start</b>: sends a batch every interval (random walk values).<br>
-        <b>Breach</b>: values above/below the alert rules; the worker opens an alert within ~10 s.<br>
+        <b>Sensor state</b>: what the device measures from now on (also while <b>Start</b> is running). Each state breaks ONE rule, so you can show each
+          severity: <b>Cloudy water</b> → INFO, <b>pH high / pH low</b> → WARNING, <b>Hot / Low oxygen</b> → CRITICAL. <b>Normal</b> resolves them
+          (after 2 normal readings). Stop the device → OFFLINE (CRITICAL) after 5 × the interval.<br>
+        <b>Breach</b>: one batch that breaks every rule at once; the worker opens the alerts within ~10 s.<br>
         <b>Retry</b>: resends the last batch with the same Idempotency-Key; API replays the answer, nothing stored twice.<br>
         <b>Invalid</b>: unknown parameter, text value, bad unit, future time. The answer is <b>HTTP 200</b> because the batch itself is fine:
           the valid reading is stored and the 4 bad ones are rejected one by one (quarantined with a reason), so one broken sensor does not lose the others.<br>
@@ -199,6 +209,17 @@ async function connectDevice() {
   } catch (e) { toast(e.message); }
 }
 
+let SCENARIOS = [];
+async function setScenario(id, scenario) {
+  try {
+    const r = await call('POST', `/sim/devices/${id}/scenario`, { scenario });
+    const sc = SCENARIOS.find(x => x.id === scenario);
+    openLogs.add(id);
+    toast(`${sc.label}: ${sc.severity ? `${sc.severity} alert "${sc.rule}" opens within ~10 s; it stays open while this state is on` : 'back to normal; open alerts resolve after 2 normal readings'} · ${explain('send', r)}`);
+    refresh();
+  } catch (e) { toast(e.message); }
+}
+
 async function act(id, what) {
   try {
     if (what === 'start' || what === 'stop') await call('POST', `/sim/devices/${id}/${what}`);
@@ -235,6 +256,7 @@ function toggleLog(id) { openLogs.has(id) ? openLogs.delete(id) : openLogs.add(i
 async function refresh() {
   if (!token) return;
   try {
+    if (!SCENARIOS.length) SCENARIOS = await call('GET', '/sim/scenarios');
     const [devices, ov] = await Promise.all([call('GET', '/sim/devices'), call('GET', '/sim/overview')]);
     renderTiles(ov.summary); renderAlerts(ov.alerts);
     const logs = await Promise.all(devices.map(d => openLogs.has(d.deviceId) ? call('GET', `/sim/devices/${d.deviceId}/log`) : null));
@@ -277,6 +299,9 @@ function renderDevices(list, logs) {
         <span class="muted">${esc(d.api.name)} · ${esc(d.api.site)} · every ${d.interval}s · key ${esc(d.keyPreview)}</span></div>
       <div class="muted">last seen: ${d.api.lastSeenAt ? new Date(d.api.lastSeenAt).toLocaleTimeString() : 'never'} · open alerts: ${d.api.openAlerts ?? 0}</div>
       <div class="vals">${vals || '<span class="muted">no readings yet</span>'}</div>
+      <div class="states"><span class="muted">Sensor state:</span>
+        ${SCENARIOS.map(sc => `<button class="st ${sc.id === d.scenario ? 'on' : ''} sev-${sc.severity || 'none'}" title="${esc(sc.rule ? 'breaks ' + sc.rule + ' → ' + sc.severity + ' alert' : 'normal values: open alerts resolve after 2 normal readings')}"
+          onclick="setScenario('${d.deviceId}','${sc.id}')">${esc(sc.label)}${sc.severity ? ` <small>${sc.severity}</small>` : ''}</button>`).join('')}</div>
       <div class="row">
         ${d.running ? `<button onclick="act('${d.deviceId}','stop')">Stop</button>` : `<button class="primary" onclick="act('${d.deviceId}','start')">Start</button>`}
         <button onclick="act('${d.deviceId}','normal')">Send once</button>

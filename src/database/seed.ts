@@ -48,6 +48,8 @@ async function seedRules(): Promise<void> {
     { name: 'pH too high', parameter: 'ph', operator: ComparisonOperator.GT, threshold: 8.5, severity: AlertSeverity.WARNING },
     { name: 'Water temperature high', parameter: 'temperature', operator: ComparisonOperator.GT, threshold: 35, severity: AlertSeverity.CRITICAL },
     { name: 'Low dissolved oxygen', parameter: 'dissolved_oxygen', operator: ComparisonOperator.LT, threshold: 4, severity: AlertSeverity.CRITICAL },
+    // INFO: a heads-up, not an emergency (normal turbidity stays below 8 NTU)
+    { name: 'Turbidity high', parameter: 'turbidity', operator: ComparisonOperator.GT, threshold: 10, severity: AlertSeverity.INFO },
   ];
   for (const r of rules) {
     const existing = await prisma.alertRule.findFirst({ where: { name: r.name, deviceId: null } });

@@ -36,7 +36,7 @@ describe('System tools: self-test, test data, diagnostics, errors, backup (e2e)'
     expect(res.body.healthy).toBe(false);
     expect(res.body.worker.alive).toBe(false);
     expect(res.body.problems.join(' ')).toMatch(/Worker is not running/);
-    expect(res.body.database.migrations[0].name).toMatch(/_ops$/);
+    expect(res.body.database.migrations[0].name).toMatch(/^\d{14}_/); // newest applied migration
     expect(res.body.api.version).toBeDefined();
   });
 

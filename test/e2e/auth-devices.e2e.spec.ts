@@ -138,7 +138,7 @@ describe('Auth and devices (e2e)', () => {
 
       const page = await ctx.http.get('/api/v1/devices?limit=2&page=1').set('Authorization', `Bearer ${viewer}`).expect(200);
       expect(page.body.data).toHaveLength(2);
-      expect(page.body.meta).toEqual({ page: 1, limit: 2, total: 3, totalPages: 2 });
+      expect(page.body.meta).toEqual({ page: 1, limit: 2, total: 3, totalPages: 2, archiveRetentionDays: 30 });
 
       const siteA = await ctx.http.get('/api/v1/devices?site=Site%20A').set('Authorization', `Bearer ${viewer}`).expect(200);
       expect(siteA.body.data.map((d: { deviceId: string }) => d.deviceId)).toEqual(['POD-A-001', 'POD-A-002']);

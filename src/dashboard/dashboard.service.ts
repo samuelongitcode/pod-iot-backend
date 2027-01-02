@@ -5,7 +5,7 @@ import { PrismaService } from '../prisma/prisma.service';
 
 /**
  * Operational summary in two aggregate queries (no per-device round trips).
- * Test devices (self-test) are left out of every count; testDevices says how many exist.
+ * Test devices (self-test) are left out of every count; testDevices says how many exist. Archived devices are left out too (archivedDevices = how many).
  * "alerting" = active devices with at least one OPEN or ACKNOWLEDGED alert.
  */
 @Injectable()
@@ -29,12 +29,13 @@ export class DashboardService {
              count(*) FILTER (WHERE s.is_active AND EXISTS (
                SELECT 1 FROM alerts a WHERE a.device_id = s.id AND a.status IN ('OPEN', 'ACKNOWLEDGED')
              ))::int AS alerting
-      FROM (SELECT d.id, d.is_active, ${status} AS status FROM devices d WHERE NOT d.is_test) s`;
-    const testDevices = await this.prisma.device.count({ where: { isTest: true } });
+      FROM (SELECT d.id, d.is_active, ${status} AS status FROM devices d WHERE NOT d.is_test AND d.archived_at IS NULL) s`;
+    const testDevices = await this.prisma.device.count({ where: { isTest: true, archivedAt: null } });
+    const archivedDevices = await this.prisma.device.count({ where: { archivedAt: { not: null } } });
 
     const alertRows = await this.prisma.alert.groupBy({
       by: ['severity', 'status'],
-      where: { status: { in: ['OPEN', 'ACKNOWLEDGED'] }, device: { isTest: false } },
+      where: { status: { in: ['OPEN', 'ACKNOWLEDGED'] }, device: { isTest: false, archivedAt: null } },
       _count: { _all: true },
     });
     const bySeverity = { INFO: 0, WARNING: 0, CRITICAL: 0 };
@@ -59,6 +60,7 @@ export class DashboardService {
       },
       alerts: { open, acknowledged, unresolvedBySeverity: bySeverity },
       testDevices,
+      archivedDevices,
       statusRule: {
         online: `last seen within ${this.config.status.onlineFactor}x the device reporting interval`,
         stale: `last seen within ${this.config.status.offlineFactor}x the reporting interval`,

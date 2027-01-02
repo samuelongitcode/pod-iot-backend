@@ -1,4 +1,4 @@
-import { ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Device, Prisma } from '@prisma/client';
 import { generateDeviceKey } from '../common/utils/crypto';
 import { APP_CONFIG, AppConfig } from '../config/configuration';
@@ -48,6 +48,10 @@ export class DevicesService {
       };
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        const existing = await this.prisma.device.findUnique({ where: { deviceUid: dto.deviceId }, select: { archivedAt: true } });
+        if (existing?.archivedAt) {
+          throw new ConflictException(`Device ${dto.deviceId} is in the archive: restore it, or delete it permanently to reuse the id`);
+        }
         throw new ConflictException(`Device ${dto.deviceId} is already registered`);
       }
       throw err;
@@ -58,7 +62,13 @@ export class DevicesService {
     const { rows, total } = await this.repo.list(query, this.config.status);
     return {
       data: rows.map((r) => ({ ...this.present(r), status: r.status, openAlerts: r.openAlerts })),
-      meta: { page: query.page, limit: query.limit, total, totalPages: Math.ceil(total / query.limit) },
+      meta: {
+        page: query.page,
+        limit: query.limit,
+        total,
+        totalPages: Math.ceil(total / query.limit),
+        archiveRetentionDays: this.config.devices.archiveRetentionDays,
+      },
     };
   }
 
@@ -81,6 +91,7 @@ export class DevicesService {
         offlineAfterSec: device.reportingIntervalSec * this.config.status.offlineFactor,
       },
       openAlerts,
+      archiveRetentionDays: this.config.devices.archiveRetentionDays,
       latestReadings: latest,
       keys: keys.map((k) => ({ ...k, active: isKeyActive(k) })),
     };
@@ -88,11 +99,64 @@ export class DevicesService {
 
   async update(deviceUid: string, dto: UpdateDeviceDto) {
     const device = await this.findOrThrow(deviceUid);
+    if (device.archivedAt && dto.isActive) throw new ConflictException(`Device ${device.deviceUid} is archived: restore it first`);
     const updated = await this.prisma.device.update({
       where: { id: device.id },
       data: { ...dto, metadata: dto.metadata as Prisma.InputJsonValue | undefined },
     });
     return this.present(updated);
+  }
+
+  /**
+   * Soft delete. The device leaves the device list and every count, its keys stop working at once
+   * (is_active = false, so telemetry gets 401 like a disabled device) and its open alerts are resolved
+   * (no notification: an admin did this on purpose). History is kept until the device is deleted
+   * permanently, by an admin or ARCHIVE_RETENTION_DAYS after archiving.
+   */
+  async archive(deviceUid: string) {
+    const device = await this.findOrThrow(deviceUid);
+    if (device.archivedAt) throw new ConflictException(`Device ${device.deviceUid} is already archived`);
+    const [updated, alerts] = await this.prisma.$transaction([
+      this.prisma.device.update({ where: { id: device.id }, data: { archivedAt: new Date(), isActive: false } }),
+      this.prisma.alert.updateMany({
+        where: { deviceId: device.id, status: { in: ['OPEN', 'ACKNOWLEDGED'] } },
+        data: { status: 'RESOLVED', resolvedAt: new Date(), resolvedReason: 'device archived' },
+      }),
+    ]);
+    this.logger.log({ event: 'device_archived', deviceId: device.deviceUid, alertsResolved: alerts.count }, 'Device archived');
+    return { ...this.present(updated), status: 'ARCHIVED', alertsResolved: alerts.count };
+  }
+
+  /** Back from the archive as DISABLED: an admin enables it again on purpose (a retired device must not start sending by itself). */
+  async restore(deviceUid: string) {
+    const device = await this.findOrThrow(deviceUid);
+    if (!device.archivedAt) throw new ConflictException(`Device ${device.deviceUid} is not archived`);
+    const updated = await this.prisma.device.update({ where: { id: device.id }, data: { archivedAt: null } });
+    this.logger.log({ event: 'device_restored', deviceId: device.deviceUid }, 'Device restored from the archive');
+    return { ...this.present(updated), status: computeStatus(updated, this.config.status) };
+  }
+
+  /**
+   * Permanent delete: only from the archive, and the caller repeats the device id. Keys, readings,
+   * quarantined readings, alerts, device rules and their notifications go with it (ON DELETE CASCADE).
+   */
+  async deletePermanently(deviceUid: string, confirm: string) {
+    const device = await this.findOrThrow(deviceUid);
+    if (!device.archivedAt) throw new ConflictException(`Archive device ${device.deviceUid} first; only archived devices can be deleted permanently`);
+    if (confirm !== device.deviceUid) throw new BadRequestException(`confirm must repeat the device id (${device.deviceUid})`);
+    const where = { deviceId: device.id };
+    const deleted = await this.prisma.$transaction(async (tx) => {
+      const counts = {
+        readings: await tx.reading.count({ where }),
+        quarantined: await tx.quarantinedReading.count({ where }),
+        alerts: await tx.alert.count({ where }),
+        keys: await tx.deviceKey.count({ where }),
+      };
+      await tx.device.delete({ where: { id: device.id } });
+      return counts;
+    });
+    this.logger.warn({ event: 'device_deleted', deviceId: device.deviceUid, ...deleted }, 'Device deleted permanently');
+    return { deviceId: device.deviceUid, deleted };
   }
 
   /**
@@ -144,9 +208,11 @@ export class DevicesService {
     reportingIntervalSec: number;
     isActive: boolean;
     isTest: boolean;
+    archivedAt?: Date | null;
     lastSeenAt: Date | null;
     createdAt: Date;
   }) {
+    const days = this.config.devices.archiveRetentionDays;
     return {
       deviceId: d.deviceUid,
       name: d.name,
@@ -156,6 +222,9 @@ export class DevicesService {
       reportingIntervalSec: d.reportingIntervalSec,
       isActive: d.isActive,
       isTest: d.isTest,
+      archivedAt: d.archivedAt ?? null,
+      // when the archive deletes it by itself (null = not archived, or ARCHIVE_RETENTION_DAYS=0)
+      deleteAfter: d.archivedAt && days ? new Date(d.archivedAt.getTime() + days * 86_400_000) : null,
       lastSeenAt: d.lastSeenAt,
       createdAt: d.createdAt,
     };

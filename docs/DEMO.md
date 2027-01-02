@@ -240,6 +240,19 @@ d) Device: EMPTY
    > Filter
    SEE: POD-LOOP-006 CRITICAL "has not reported since ..."
 
+   SHOW EACH SEVERITY ON ITS OWN (Tab B > POD-VIDEO-001 > "Sensor state" buttons; Start it first
+   so it keeps sending; each state breaks ONE rule and stays on until you press Normal):
+     Cloudy water  -> INFO      "Turbidity high: turbidity = 12 (> 10)"
+     pH high       -> WARNING   "pH too high: ph = 9.3 (> 8.5)"      (pH low -> WARNING too)
+     Hot           -> CRITICAL  "Water temperature high: temperature = 38.5 (> 35)"
+     Low oxygen    -> CRITICAL  "Low dissolved oxygen ..."
+     Normal        -> after 2 normal readings the alert turns RESOLVED by itself
+     Stop          -> after 5 x the interval: OFFLINE alert (CRITICAL); Start -> RESOLVED
+   Tab A > Alerts: new/changed rows light up green; filter Severity = INFO / WARNING / CRITICAL.
+   On any alert > Readings: the device page opens on that parameter around the alert time;
+   the values that broke the rule are red with the rule name; the chart shows the red/amber rule line.
+   PHP device: its Breach mode breaks pH (WARNING), temperature + oxygen (CRITICAL) and turbidity (INFO).
+
 e) optional: on a POD-VIDEO-001 alert > Acknowledge
    Status: ACKNOWLEDGED > Filter  -> it is there
    Status: RESOLVED > Filter      -> POD-LOOP-001 (closed automatically)
@@ -248,7 +261,17 @@ f) optional live: Tab B > POD-LOOP-006 > Start
    about 1 minute later: Tab A > Devices -> ONLINE, its offline alert RESOLVED
 
 
-8. SUMMARY  (Tab A)
+8. DELETE A DEVICE  (Tab A, admin)
+------------------
+Devices > click a device > Archive (delete) > Archive device
+   SEE: gone from Devices and the Overview counts; its key now gets 401; its open alerts RESOLVED
+Devices > 🗄 Archive (1)
+   SEE: archived date + "Deleted for good" date (30 days later)
+   Restore          -> back in Devices as DISABLED (Enable device to accept data again)
+   Delete permanently -> type the device ID -> removed with all readings and alerts
+
+
+9. SUMMARY  (Tab A)
 ----------
 Overview
    SEE: Devices, Online, Stale, Offline, Never seen, Disabled,

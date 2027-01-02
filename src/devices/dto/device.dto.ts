@@ -62,6 +62,13 @@ export class UpdateDeviceDto extends PartialType(OmitType(CreateDeviceDto, ['dev
   isActive?: boolean;
 }
 
+export class DeleteDeviceQuery {
+  @ApiProperty({ example: 'POD-LOOP-004', description: 'Must repeat the device id: a permanent delete cannot be undone' })
+  @Transform(toTrimmedUpper)
+  @IsString()
+  confirm: string;
+}
+
 export class ListDevicesQuery {
   @ApiPropertyOptional({ description: 'Filter by site, e.g. Lagos Plant A' })
   @IsOptional()
@@ -74,6 +81,12 @@ export class ListDevicesQuery {
   @Transform(toUpper)
   @IsIn(DEVICE_STATUSES)
   status?: DeviceStatus;
+
+  @ApiPropertyOptional({ default: false, description: 'true = list the archive (soft-deleted devices) instead of the active list' })
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true' || value === '1')
+  @IsBoolean()
+  archived: boolean = false;
 
   @ApiPropertyOptional({ description: 'Search in device id and name' })
   @IsOptional()

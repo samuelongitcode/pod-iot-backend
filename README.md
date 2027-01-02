@@ -96,7 +96,7 @@ This starts five services:
 | `simulator` | device simulator page on `127.0.0.1:${SIMULATOR_PORT}` (default 8781) |
 
 - API: `http://localhost:8780/api/v1` · Swagger: `http://localhost:8780/docs` · dashboard: `http://localhost:8780/admin` · health: `/health`, `/health/ready`
-- The seed creates one user per role from `SEED_*` variables, 8 parameters, 4 alert rules and three demo devices.
+- The seed creates one user per role from `SEED_*` variables, 8 parameters, 5 alert rules (INFO, WARNING and CRITICAL) and three demo devices.
   A demo device's key is printed **once** in `docker compose logs migrate` the first time it is created.
 
 Try it:
@@ -187,6 +187,7 @@ characters or still a placeholder.
 | `STATUS_ONLINE_FACTOR` / `STATUS_OFFLINE_FACTOR` | 2 / 5 | last-seen rule (× reporting interval) |
 | `ALERT_EVAL_INTERVAL_MS` / `OFFLINE_SWEEP_INTERVAL_MS` | 10000 / 30000 | worker schedule |
 | `ALERT_RESOLVE_AFTER_OK_READINGS` | 2 | hysteresis for threshold alerts |
+| `ARCHIVE_RETENTION_DAYS` | 30 | archived (deleted) devices are removed for good this many days later; `0` = only by hand |
 | `RATE_LIMIT_DEFAULT_PER_MIN` / `_LOGIN_` / `_TELEMETRY_` | 120 / 5 / 60 | rate limits |
 | `NOTIFY_SIGNING_KEY` | — | key from which each webhook channel's signing secret is derived |
 | `NOTIFY_DISPATCH_INTERVAL_MS` / `NOTIFY_MAX_ATTEMPTS` | 5000 / 8 | notification delivery schedule and attempts |

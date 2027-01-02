@@ -41,7 +41,7 @@ export class DiagnosticsService {
       this.prisma.$queryRaw<
         { devices: number; testDevices: number; readingsEstimate: number; unevaluated: number; openAlerts: number; quarantined24h: number }[]
       >`
-        SELECT (SELECT count(*)::int FROM devices WHERE NOT is_test) AS devices,
+        SELECT (SELECT count(*)::int FROM devices WHERE NOT is_test AND archived_at IS NULL) AS devices,
                (SELECT count(*)::int FROM devices WHERE is_test) AS "testDevices",
                (SELECT GREATEST(reltuples, 0)::bigint::int FROM pg_class WHERE relname = 'readings') AS "readingsEstimate",
                (SELECT count(*)::int FROM readings WHERE NOT evaluated) AS unevaluated,

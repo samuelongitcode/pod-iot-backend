@@ -82,3 +82,14 @@ tr.fresh td:first-child { font-weight:600; }
 .liveline .dot { width:9px; height:9px; border-radius:50%; background:var(--green); display:inline-block; animation: livepulse 1.6s ease-in-out infinite; }
 @keyframes livepulse { 0%,100% { opacity:1; transform:scale(1); } 50% { opacity:.35; transform:scale(.75); } }
 @media (prefers-reduced-motion: reduce) { tr.fresh td, tr.fresh td:first-child { animation:none; background:#eafbef; } /* no motion: stays lit until the next refresh */ .liveline .dot { animation:none; } }
+/* device archive */
+.badge.ARCHIVED { background:#57606a; }
+.archived-banner { background:#f3f4f6; border-color:#c9ced6; }
+.archive-note { margin:10px 0 0; }
+td.nowrap { white-space:nowrap; }
+/* readings that break an alert rule (icon + rule name as well as colour) */
+td.breach b { color:var(--red); }
+td.breach.WARNING b { color:#9a5b00; }
+td.breach.INFO b { color:var(--blue); }
+td.breach, td.breach.WARNING, td.breach.INFO, td.breach.CRITICAL { background:transparent; }
+td.breach .rule { font-size:12px; color:var(--mute); white-space:nowrap; }

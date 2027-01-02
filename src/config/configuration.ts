@@ -28,6 +28,10 @@ export interface AppConfig {
     onlineFactor: number;
     offlineFactor: number;
   };
+  devices: {
+    /** Archived devices are deleted permanently this many days after archiving (0 = only by hand). */
+    archiveRetentionDays: number;
+  };
   alerts: {
     evalIntervalMs: number;
     offlineSweepIntervalMs: number;
@@ -118,6 +122,7 @@ export function loadConfig(): AppConfig {
       idempotencyTtlHours: int('IDEMPOTENCY_TTL_HOURS', 24, 1),
     },
     status: { onlineFactor, offlineFactor },
+    devices: { archiveRetentionDays: int('ARCHIVE_RETENTION_DAYS', 30) },
     alerts: {
       evalIntervalMs: int('ALERT_EVAL_INTERVAL_MS', 10000, 1000),
       offlineSweepIntervalMs: int('OFFLINE_SWEEP_INTERVAL_MS', 30000, 1000),

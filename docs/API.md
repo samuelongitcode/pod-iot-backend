@@ -135,7 +135,8 @@ Authorization: Bearer <token>
 
 ### GET /devices — list
 
-Query: `site`, `status` (`ONLINE|STALE|OFFLINE|NEVER_SEEN|DISABLED`), `q` (search id/name), `page` (1), `limit` (20, max 100).
+Query: `site`, `status` (`ONLINE|STALE|OFFLINE|NEVER_SEEN|DISABLED|ARCHIVED`), `q` (search id/name), `archived` (`true` = the archive instead of the fleet), `page` (1), `limit` (20, max 100).
+Archived devices are never in the normal list. `meta.archiveRetentionDays` says after how many days the archive deletes a device by itself.
 
 ```json
 200
@@ -210,6 +211,37 @@ Any of `name, site, location, metadata, reportingIntervalSec, isActive`. The ide
 ### DELETE /devices/{deviceId}/keys/{keyId} (ADMIN)
 
 204 — immediate revocation.
+
+### POST /devices/{deviceId}/archive (ADMIN) — delete (soft)
+
+The device leaves the device list and every count, its keys are refused at once (401, `isActive` becomes false)
+and its open alerts are resolved with reason `device archived` (no notification). Readings and alerts stay readable.
+
+```json
+200
+{ "deviceId": "POD-LOOP-004", "status": "ARCHIVED", "isActive": false, "archivedAt": "2027-01-02T06:30:02.118Z",
+  "deleteAfter": "2027-02-01T06:30:02.118Z", "alertsResolved": 2, "...": "..." }
+```
+
+409 when already archived. Registering a new device with an archived id gives 409 *"is in the archive: restore it, or
+delete it permanently to reuse the id"*.
+
+### POST /devices/{deviceId}/restore (ADMIN)
+
+Back from the archive as `DISABLED` (a retired device must not start sending by itself): `PATCH {"isActive": true}` to
+accept telemetry again. 409 when not archived; enabling an archived device (`PATCH isActive=true`) is also 409.
+
+### DELETE /devices/{deviceId}?confirm={deviceId} (ADMIN) — delete permanently
+
+Only for an archived device (409 otherwise), and `confirm` must repeat the device id (400 if different, 422 if missing).
+Removes the device with its keys, readings, quarantined readings, alerts, device rules and their notifications.
+
+```json
+200
+{ "deviceId": "POD-LOOP-004", "deleted": { "readings": 1440, "quarantined": 3, "alerts": 2, "keys": 1 } }
+```
+
+The worker also deletes archived devices `ARCHIVE_RETENTION_DAYS` (default 30, `0` = never) after archiving.
 
 ## Telemetry
 

@@ -8,10 +8,11 @@ import { Prisma } from '@prisma/client';
  *   STALE       now - last_seen_at <= reporting_interval * STATUS_OFFLINE_FACTOR  (default 5x)
  *   OFFLINE     older than that (an OFFLINE alert is opened by the worker)
  *   DISABLED    device deactivated by an admin (excluded from online/offline counts)
+ *   ARCHIVED    soft-deleted by an admin: hidden from lists and counts, keys refused, purged later
  * Server time is used, not the device's recordedAt, so a device with a wrong clock or replaying
  * a backlog cannot make itself look online/offline.
  */
-export const DEVICE_STATUSES = ['ONLINE', 'STALE', 'OFFLINE', 'NEVER_SEEN', 'DISABLED'] as const;
+export const DEVICE_STATUSES = ['ONLINE', 'STALE', 'OFFLINE', 'NEVER_SEEN', 'DISABLED', 'ARCHIVED'] as const;
 export type DeviceStatus = (typeof DEVICE_STATUSES)[number];
 
 export interface StatusFactors {
@@ -20,10 +21,11 @@ export interface StatusFactors {
 }
 
 export function computeStatus(
-  device: { isActive: boolean; lastSeenAt: Date | null; reportingIntervalSec: number },
+  device: { isActive: boolean; lastSeenAt: Date | null; reportingIntervalSec: number; archivedAt?: Date | null },
   factors: StatusFactors,
   now: Date = new Date(),
 ): DeviceStatus {
+  if (device.archivedAt) return 'ARCHIVED';
   if (!device.isActive) return 'DISABLED';
   if (!device.lastSeenAt) return 'NEVER_SEEN';
   const ageSec = (now.getTime() - device.lastSeenAt.getTime()) / 1000;
@@ -35,6 +37,7 @@ export function computeStatus(
 /** Same rule as SQL, for filtering and counting in the database (alias d = devices). */
 export function statusSql(factors: StatusFactors): Prisma.Sql {
   return Prisma.sql`CASE
+    WHEN d.archived_at IS NOT NULL THEN 'ARCHIVED'
     WHEN NOT d.is_active THEN 'DISABLED'
     WHEN d.last_seen_at IS NULL THEN 'NEVER_SEEN'
     WHEN now() - d.last_seen_at <= make_interval(secs => d.reporting_interval_sec * ${factors.onlineFactor}::int) THEN 'ONLINE'

@@ -146,7 +146,7 @@
 
   // ------------------------------------------------------------------ devices
 
-  const deviceFilter = { q: '', site: '', status: '', page: 1 };
+  const deviceFilter = { q: '', site: '', status: '', page: 1, archived: false };
 
   async function devices() {
     $('#main').innerHTML = `
@@ -158,8 +158,11 @@
           <label>Status<select name="status">${['', 'ONLINE', 'STALE', 'OFFLINE', 'NEVER_SEEN', 'DISABLED']
             .map((s) => `<option ${s === deviceFilter.status ? 'selected' : ''} value="${s}">${s || 'any'}</option>`).join('')}</select></label>
           <button type="submit">Filter</button>
-          ${isAdmin() ? '<button type="button" class="primary" data-action="register">Register device</button>' : ''}
+          ${isAdmin() && !deviceFilter.archived ? '<button type="button" class="primary" data-action="register">Register device</button>' : ''}
+          <button type="button" data-action="archiveView" id="archiveBtn">${deviceFilter.archived ? '← Back to devices' : '🗄 Archive'}</button>
         </form>
+        ${deviceFilter.archived ? `<p class="hint archive-note">🗄 <b>Archive</b>: devices removed from the fleet. They send nothing (keys refused), are left out of every count, and their history stays readable.
+          <b>Restore</b> brings one back (disabled, enable it on its page); <b>Delete permanently</b> removes it with all its readings and alerts (it also happens by itself on the date shown).</p>` : ''}
       </div>
       <div class="card"><div id="liveLine" class="liveline"></div><div id="listBody" class="muted">Loading…</div></div>`;
     await devicesBody();
@@ -168,8 +171,15 @@
   async function devicesBody() {
     const qs = new URLSearchParams({ page: deviceFilter.page, limit: 20 });
     for (const k of ['q', 'site', 'status']) if (deviceFilter[k]) qs.set(k, deviceFilter[k]);
-    const res = await api('GET', '/devices?' + qs);
+    if (deviceFilter.archived) qs.set('archived', 'true');
+    const [res, arc] = await Promise.all([
+      api('GET', '/devices?' + qs),
+      deviceFilter.archived ? null : api('GET', '/devices?archived=true&limit=1'),
+    ]);
     if (!$('#listBody')) return;
+    archiveRetention = res.meta.archiveRetentionDays ?? archiveRetention;
+    if (arc && $('#archiveBtn')) $('#archiveBtn').textContent = `🗄 Archive (${arc.meta.total})`;
+    if (deviceFilter.archived) return archiveBody(res, qs);
     const fresh = listChanges('devices', qs, res.data, (d) => d.deviceId, (d) => [d.name, d.site, d.status, d.lastSeenAt, d.openAlerts].join('|'));
     $('#listBody').className = '';
     $('#listBody').innerHTML = `
@@ -185,6 +195,53 @@
           <button data-action="page" data-delta="1" ${res.meta.page >= res.meta.totalPages ? 'disabled' : ''}>Next</button>
         </div>`;
     liveLine();
+  }
+
+  let archiveRetention = 0; // days; from the API (ARCHIVE_RETENTION_DAYS)
+  const archiveDays = () => archiveRetention;
+
+  function archiveBody(res, qs) {
+    const fresh = listChanges('archived devices', qs, res.data, (d) => d.deviceId, (d) => d.archivedAt);
+    $('#listBody').className = '';
+    $('#listBody').innerHTML = `
+        <table>
+          <tr><th>Device</th><th>Name</th><th>Site</th><th>Archived</th><th>Deleted for good</th><th></th></tr>
+          ${res.data.map((d) => `<tr class="${fresh.has(d.deviceId) ? 'fresh' : ''}">
+            <td><a href="#devices/${esc(d.deviceId)}"><b>${esc(d.deviceId)}</b></a>${testTag(d)}</td><td>${esc(d.name)}</td><td>${esc(d.site)}</td>
+            <td>${fmt(d.archivedAt)}</td><td>${d.deleteAfter ? fmt(d.deleteAfter) : '<span class="muted">only by hand</span>'}</td>
+            <td class="nowrap">${isAdmin() ? `<button data-action="restoreDevice" data-id="${esc(d.deviceId)}">Restore</button>
+              <button class="danger" data-action="purgeDevice" data-id="${esc(d.deviceId)}">Delete permanently</button>` : ''}</td></tr>`).join('') ||
+            '<tr><td colspan="6" class="muted">The archive is empty.</td></tr>'}
+        </table>
+        <div class="row">
+          <button data-action="page" data-delta="-1" ${res.meta.page <= 1 ? 'disabled' : ''}>Previous</button>
+          <span class="muted">Page ${res.meta.page} of ${Math.max(res.meta.totalPages, 1)} · ${res.meta.total} archived</span>
+          <button data-action="page" data-delta="1" ${res.meta.page >= res.meta.totalPages ? 'disabled' : ''}>Next</button>
+        </div>`;
+    liveLine();
+  }
+
+  function archiveForm(id) {
+    openModal(`
+      <h2>Archive ${esc(id)}?</h2>
+      <ul class="hint">
+        <li>It disappears from the device list and from every count on the Overview.</li>
+        <li>Its key is refused at once (the device gets 401), and its open alerts are resolved.</li>
+        <li>Its readings and alerts stay readable in the <b>🗄 Archive</b> until it is deleted permanently${archiveDays() ? ` (by hand, or by itself after ${archiveDays()} days)` : ' (by hand)'}.</li>
+        <li>You can restore it from the archive.</li>
+      </ul>
+      <div class="row"><button class="danger" data-action="archiveDo" data-id="${esc(id)}">Archive device</button><button data-action="close">Cancel</button></div>`);
+  }
+
+  function purgeForm(id) {
+    openModal(`
+      <h2>Delete ${esc(id)} permanently?</h2>
+      <p>This removes the device, its keys, <b>all its readings</b>, quarantined readings, alerts and device rules. It cannot be undone
+        (download a backup on the System page first if you may need the data).</p>
+      <form id="purgeForm" data-id="${esc(id)}">
+        <label>Type the device ID to confirm<input name="confirm" autocomplete="off" placeholder="${esc(id)}" required></label>
+        <div class="row"><button class="danger" type="submit">Delete permanently</button><button type="button" data-action="close">Cancel</button></div>
+      </form>`);
   }
 
   function registerForm() {
@@ -248,9 +305,16 @@
 
   async function deviceDetail(id) {
     const d = await api('GET', '/devices/' + encodeURIComponent(id));
-    const q = await api('GET', `/devices/${encodeURIComponent(id)}/quarantine?limit=10`);
+    const [q, rules] = await Promise.all([api('GET', `/devices/${encodeURIComponent(id)}/quarantine?limit=10`), api('GET', '/alert-rules')]);
+    // rules that apply to this device: readings that break one are shown red in the table
+    deviceRules = rules.filter((r) => r.isActive && (!r.device || r.device.deviceUid === d.deviceId));
+    archiveRetention = d.archiveRetentionDays ?? archiveRetention;
     $('#main').innerHTML = `
-      <p><button data-action="back">← All devices</button></p>
+      <p><button data-action="back" data-archived="${d.archivedAt ? 'true' : ''}">← ${d.archivedAt ? 'Archive' : 'All devices'}</button></p>
+      ${d.archivedAt ? `<div class="card archived-banner">🗄 <b>Archived</b> on ${fmt(d.archivedAt)}: it sends nothing and is left out of every count.
+        ${d.deleteAfter ? `Deleted permanently on <b>${fmt(d.deleteAfter)}</b> unless restored.` : ''}
+        ${isAdmin() ? `<span class="row" style="display:inline-flex;margin-left:8px"><button data-action="restoreDevice" data-id="${esc(d.deviceId)}">Restore</button>
+          <button class="danger" data-action="purgeDevice" data-id="${esc(d.deviceId)}">Delete permanently</button></span>` : ''}</div>` : ''}
       <div class="grid2">
         <div class="card">
           <h2>${esc(d.deviceId)} <span id="devStatus">${badge(d.status)}</span>${testTag(d)}</h2>
@@ -262,8 +326,9 @@
             <tr><th>Open alerts</th><td id="devAlerts">${esc(d.openAlerts)}</td></tr>
             <tr><th>Metadata</th><td><pre>${esc(JSON.stringify(d.metadata))}</pre></td></tr>
           </table>
-          ${isAdmin() ? `<div class="row"><button data-action="editDevice" data-id="${esc(d.deviceId)}">Edit</button>
-            <button data-action="toggleActive" data-id="${esc(d.deviceId)}" data-active="${d.isActive}">${d.isActive ? 'Disable device' : 'Enable device'}</button></div>` : ''}
+          ${isAdmin() && !d.archivedAt ? `<div class="row"><button data-action="editDevice" data-id="${esc(d.deviceId)}">Edit</button>
+            <button data-action="toggleActive" data-id="${esc(d.deviceId)}" data-active="${d.isActive}">${d.isActive ? 'Disable device' : 'Enable device'}</button>
+            <button class="danger" data-action="archiveDevice" data-id="${esc(d.deviceId)}">Archive (delete)</button></div>` : ''}
         </div>
         <div class="card">
           <h2>Latest values</h2>
@@ -304,6 +369,12 @@
     await Promise.all([loadReadings(d.deviceId), loadCharts(d.deviceId).catch((e) => ($('#charts').textContent = e.message))]);
   }
 
+  let deviceRules = [];
+  const RULE_TEST = { GT: (v, t) => v > t, GTE: (v, t) => v >= t, LT: (v, t) => v < t, LTE: (v, t) => v <= t };
+  const brokenRule = (r) => deviceRules
+    .filter((x) => x.parameter === r.parameter && RULE_TEST[x.operator](r.value, x.threshold))
+    .sort((a, b) => ['INFO', 'WARNING', 'CRITICAL'].indexOf(b.severity) - ['INFO', 'WARNING', 'CRITICAL'].indexOf(a.severity))[0];
+
   async function loadReadings(id, cursor = null) {
     const qs = new URLSearchParams({ limit: 25, order: readingQuery.order });
     if (readingQuery.parameter) qs.set('parameter', readingQuery.parameter);
@@ -323,8 +394,9 @@
     if (liveView) { live.at = Date.now(); live.added = prev ? fresh.size : null; }
     $('#readings').innerHTML = `
       <table class="rtable"><tr><th>Recorded</th><th>Parameter</th><th>Value</th><th>Received</th></tr>
-        ${res.data.map((r) => `<tr class="${fresh.has(r.id) ? 'fresh' : ''}"><td>${fmt(r.recordedAt)}</td><td>${esc(r.parameter)}</td><td><b>${esc(r.value)}</b> ${esc(r.unit)}</td>
-          <td class="muted">${fmt(r.receivedAt)}${r.isLate ? ' <span class="badge WARNING">late</span>' : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No readings in this range</td></tr>'}
+        ${res.data.map((r) => { const br = brokenRule(r); return `<tr class="${fresh.has(r.id) ? 'fresh' : ''}"><td>${fmt(r.recordedAt)}</td><td>${esc(r.parameter)}</td>
+          <td class="${br ? 'breach ' + esc(br.severity) : ''}"><b>${esc(r.value)}</b> ${esc(r.unit)}${br ? ` <span class="rule">${br.severity === 'CRITICAL' ? '⛔' : br.severity === 'WARNING' ? '⚠' : 'ℹ'} ${esc(br.name)} ${OPS[br.operator]} ${esc(br.threshold)}</span>` : ''}</td>
+          <td class="muted">${fmt(r.receivedAt)}${r.isLate ? ' <span class="badge WARNING">late</span>' : ''}</td></tr>`; }).join('') || '<tr><td colspan="4" class="muted">No readings in this range</td></tr>'}
       </table>
       <div class="row">
         <button data-action="readFirst" data-id="${esc(id)}" ${cursor ? '' : 'disabled'}>First page</button>
@@ -367,6 +439,14 @@
       paintLive(el, what, n, listLive.at);
       return;
     }
+    if (readingQuery.focus && readingQuery.to) {
+      if (el.dataset.mode === 'focus') return; // static text: do not re-create the button under the mouse every second
+      el.dataset.mode = 'focus';
+      el.className = 'liveline paused';
+      el.innerHTML = '🔎 Showing the readings around an alert (values that break a rule are red). New readings are not added here. <button data-action="followLive">Follow live readings</button>';
+      return;
+    }
+    el.dataset.mode = '';
     if (readingQuery.viewing || readingQuery.to) {
       el.className = 'liveline paused';
       el.textContent = `⏸ Paused: ${readingQuery.to ? 'a fixed "To" time is set' : 'you are on an older page'}. New readings are not added here. ${readingQuery.to ? 'Clear "To" and Search' : 'Press First page'} to follow live.`;
@@ -377,6 +457,7 @@
   }
 
   function paintLive(el, what, count, at) {
+    el.dataset.mode = '';
     const ago = Math.max(0, Math.round((Date.now() - at) / 1000));
     const dot = document.createElement('span'); dot.className = 'dot';
     const txt = document.createElement('span');
@@ -545,7 +626,9 @@
     return `<table><tr><th>Opened</th><th>Device</th><th>Type</th><th>Severity</th><th>Status</th><th>Message</th><th>Count</th><th></th></tr>
       ${list.map((a) => `<tr class="${fresh.has(a.id) ? 'fresh' : ''}"><td>${fmt(a.openedAt)}</td><td><a href="#devices/${esc(a.device.deviceUid)}">${esc(a.device.deviceUid)}</a></td>
         <td>${esc(a.type)}</td><td>${badge(a.severity)}</td><td>${badge(a.status)}</td><td>${esc(a.message)}</td><td>${esc(a.triggerCount)}</td>
-        <td>${canOperate() && a.status === 'OPEN' ? `<button data-action="ack" data-alert="${esc(a.id)}">Acknowledge</button>` : ''}
+        <td class="nowrap"><button data-action="alertReadings" data-id="${esc(a.device.deviceUid)}" data-parameter="${esc(a.parameter || '')}"
+              data-from="${esc(a.openedAt)}" data-to="${esc(a.resolvedAt || a.lastTriggeredAt || a.openedAt)}" title="The readings around this alert">Readings</button>
+            ${canOperate() && a.status === 'OPEN' ? `<button data-action="ack" data-alert="${esc(a.id)}">Acknowledge</button>` : ''}
             ${canOperate() && a.status !== 'RESOLVED' ? `<button data-action="resolve" data-alert="${esc(a.id)}">Resolve</button>` : ''}</td></tr>`).join('')}</table>`;
   }
 
@@ -852,7 +935,29 @@
       register: registerForm,
       close: closeModal,
       copy: () => navigator.clipboard.writeText($('#theKey').textContent).then(() => toast('Key copied')),
-      back: () => show('devices'),
+      back: () => { deviceFilter.archived = el.dataset.archived === 'true'; show('devices'); },
+      // alert -> the readings that caused it: that parameter, from 10 min before it opened to 10 min after the last trigger
+      alertReadings: () => {
+        const local = (ms) => { const d = new Date(ms); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+        const from = new Date(el.dataset.from).getTime() - 10 * 60000;
+        const to = Math.min(Date.now(), new Date(el.dataset.to).getTime() + 10 * 60000);
+        Object.assign(readingQuery, { parameter: el.dataset.parameter, from: local(from), to: local(to + 60000), order: 'asc', focus: true });
+        chartState.range = to - from <= 3600e3 ? '1h' : to - from <= 6 * 3600e3 ? '6h' : to - from <= 86400e3 ? '24h' : '7d';
+        show('devices/' + encodeURIComponent(id));
+      },
+      followLive: () => {
+        Object.assign(readingQuery, { parameter: '', from: '', to: '', order: 'desc', focus: false });
+        const f = $('#readingForm');
+        if (f) { f.parameter.value = ''; f.from.value = ''; f.to.value = ''; f.order.value = 'desc'; }
+        run(loadReadings(f?.dataset.id || id));
+      },
+      archiveView: () => { deviceFilter.archived = !deviceFilter.archived; deviceFilter.page = 1; deviceFilter.status = ''; show('devices'); },
+      archiveDevice: () => archiveForm(id),
+      archiveDo: () => api('POST', `/devices/${encodeURIComponent(id)}/archive`)
+        .then((r) => { $('#modal').hidden = true; toast(`${id} archived${r.alertsResolved ? `, ${r.alertsResolved} open alert(s) resolved` : ''}`); show('devices'); })
+        .catch((e) => toast(e.message)),
+      restoreDevice: () => run(api('POST', `/devices/${encodeURIComponent(id)}/restore`).then(() => show('devices/' + encodeURIComponent(id))), `${id} restored (disabled: press Enable device to accept data)`),
+      purgeDevice: () => purgeForm(id),
       page: () => { deviceFilter.page += Number(el.dataset.delta); show('devices'); },
       alertPage: () => { alertFilter.page += Number(el.dataset.delta); show('alerts'); },
       rotate: () => confirm('Issue a new key? The current key keeps working for the grace period (24 h).') &&
@@ -900,6 +1005,12 @@
         .then(() => { $('#modal').hidden = true; toast('Device updated'); return deviceDetail(editing); })
         .catch((e) => toast(e.message));
     }
+    if (f.id === 'purgeForm') {
+      const id = f.dataset.id;
+      return api('DELETE', `/devices/${encodeURIComponent(id)}?confirm=${encodeURIComponent(f.confirm.value.trim())}`)
+        .then((r) => { $('#modal').hidden = true; toast(`${id} deleted: ${r.deleted.readings} readings, ${r.deleted.alerts} alerts`); deviceFilter.archived = true; show('devices'); })
+        .catch((e) => toast(e.message));
+    }
     if (f.id === 'deviceFilter') {
       Object.assign(deviceFilter, { q: f.q.value.trim(), site: f.site.value.trim(), status: f.status.value, page: 1 });
       return show('devices');
@@ -909,7 +1020,7 @@
       return show('alerts');
     }
     if (f.id === 'readingForm') {
-      Object.assign(readingQuery, { parameter: f.parameter.value, from: f.from.value, to: f.to.value, order: f.order.value });
+      Object.assign(readingQuery, { parameter: f.parameter.value, from: f.from.value, to: f.to.value, order: f.order.value, focus: false });
       return run(loadReadings(f.dataset.id));
     }
     if (f.id === 'ruleForm') {

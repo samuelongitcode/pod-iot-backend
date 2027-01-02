@@ -78,8 +78,23 @@ export class OfflineMonitorService {
     return { opened, resolved };
   }
 
-  /** Housekeeping: expired idempotency records, old refresh tokens, delivered notifications older than 30 days. */
+  /**
+   * Housekeeping: expired idempotency records, old refresh tokens, delivered notifications older than 30 days,
+   * and archived devices past ARCHIVE_RETENTION_DAYS (deleted permanently with their data, ON DELETE CASCADE).
+   */
   async cleanup(): Promise<void> {
+    const archiveDays = this.config.devices.archiveRetentionDays;
+    if (archiveDays) {
+      const cutoff = new Date(Date.now() - archiveDays * 86_400_000);
+      const expired = await this.prisma.device.findMany({ where: { archivedAt: { lt: cutoff } }, select: { deviceUid: true } });
+      if (expired.length) {
+        await this.prisma.device.deleteMany({ where: { archivedAt: { lt: cutoff } } });
+        this.logger.warn(
+          { event: 'archive_purged', devices: expired.map((d) => d.deviceUid), retentionDays: archiveDays },
+          'Archived devices deleted permanently',
+        );
+      }
+    }
     const idemCutoff = new Date(Date.now() - this.config.telemetry.idempotencyTtlHours * 3_600_000);
     const tokenCutoff = new Date(Date.now() - 30 * 86_400_000);
     await this.prisma.ingestRequest.deleteMany({ where: { createdAt: { lt: idemCutoff } } });

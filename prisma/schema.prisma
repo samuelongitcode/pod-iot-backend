@@ -89,6 +89,7 @@ model Device {
   reportingIntervalSec Int       @default(60) @map("reporting_interval_sec") // expected seconds between reports
   isActive             Boolean   @default(true) @map("is_active")
   isTest               Boolean   @default(false) @map("is_test") // self-test / demo device: no notifications, not in the summary
+  archivedAt           DateTime? @map("archived_at") @db.Timestamptz(3) // soft delete: hidden, keys refused, purged after ARCHIVE_RETENTION_DAYS
   lastSeenAt           DateTime? @map("last_seen_at") @db.Timestamptz(3) // SERVER receive time of the last telemetry request
   createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)

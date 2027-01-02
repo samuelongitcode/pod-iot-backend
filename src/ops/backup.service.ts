@@ -23,6 +23,7 @@ interface BackupFile {
     metadata: unknown;
     reportingIntervalSec: number;
     isActive: boolean;
+    archivedAt?: string | null;
     lastSeenAt: string | null;
     createdAt: string;
     keys: { prefix: string; keyHash: string; expiresAt: string | null; revokedAt: string | null; createdAt: string }[];
@@ -107,6 +108,7 @@ export class BackupService {
         metadata: d.metadata,
         reportingIntervalSec: d.reportingIntervalSec,
         isActive: d.isActive,
+        archivedAt: d.archivedAt?.toISOString() ?? null,
         lastSeenAt: d.lastSeenAt?.toISOString() ?? null,
         createdAt: d.createdAt.toISOString(),
         keys: d.keys.map((k) => ({
@@ -176,12 +178,12 @@ export class BackupService {
         async (tx) => {
           const devices = await tx.$queryRaw<{ n: number }[]>`
           WITH ins AS (
-            INSERT INTO devices (id, device_uid, name, site, location, metadata, reporting_interval_sec, is_active, last_seen_at, created_at, updated_at)
+            INSERT INTO devices (id, device_uid, name, site, location, metadata, reporting_interval_sec, is_active, archived_at, last_seen_at, created_at, updated_at)
             SELECT gen_random_uuid(), upper(x."deviceId"), x.name, x.site, x.location, COALESCE(x.metadata, '{}'::jsonb),
-                   COALESCE(x."reportingIntervalSec", 60), COALESCE(x."isActive", true), x."lastSeenAt", COALESCE(x."createdAt", now()), now()
+                   COALESCE(x."reportingIntervalSec", 60), COALESCE(x."isActive", true), x."archivedAt", x."lastSeenAt", COALESCE(x."createdAt", now()), now()
             FROM jsonb_to_recordset(${json(file.devices)}::jsonb) AS x(
               "deviceId" text, name text, site text, location text, metadata jsonb, "reportingIntervalSec" int,
-              "isActive" boolean, "lastSeenAt" timestamptz, "createdAt" timestamptz)
+              "isActive" boolean, "archivedAt" timestamptz, "lastSeenAt" timestamptz, "createdAt" timestamptz)
             ON CONFLICT (device_uid) DO NOTHING
             RETURNING 1)
           SELECT count(*)::int AS n FROM ins`;
