@@ -115,6 +115,41 @@ Breach / Invalid). Click-by-click steps (what to type, paste and expect): [DEMO.
 Do the first build **before** the presentation (or on good internet): later runs take seconds because Docker
 keeps the images.
 
+### Showing the installation itself, from an empty folder
+
+**Before the presentation** (nobody watching), remove this installation and the code:
+
+```bash
+cd ~/pod-iot-backend && docker compose down -v --rmi local   # containers, database, project images
+cd ~ && rm -rf ~/pod-iot-backend                             # the code
+docker ps -a; ls ~                                           # check: no pod-iot containers, no folder
+```
+
+Docker and its base images (Node, PostgreSQL, Python) stay, so the live install takes about 2-4 minutes
+instead of 10. Do one full practice run to know the time on your computer.
+
+**During the presentation:**
+
+```bash
+git clone https://github.com/samuelongitcode/pod-iot-backend.git
+cd pod-iot-backend
+bash scripts/setup.sh --check       # checks Docker, ports and disk; changes nothing
+bash scripts/setup.sh               # random secrets in .env, build, migrate + seed, start, prints the logins
+bash scripts/setup.sh --demo-data   # optional: demo fleet, 24 h of readings, alerts
+```
+
+Then open http://localhost:8780/admin (dashboard), http://localhost:8781 (simulator), http://localhost:8780/docs (Swagger).
+
+Points to mention while it builds: secrets are generated per installation (none in the code); everything runs
+in Docker (PostgreSQL, API, alert worker, simulator); the migration runs first and the API starts only when the
+database is ready; on a brand-new machine `scripts/install-prereqs.sh` installs Docker, git and zip first.
+If anything goes wrong on the day: `bash scripts/setup.sh --reset` starts over in one command.
+
+### After restarting the computer (WSL)
+
+Open Ubuntu and run `docker ps`: the containers start by themselves (`restart: unless-stopped`).
+If it says *Cannot connect to the Docker daemon*: `sudo systemctl start docker` (without systemd: `sudo service docker start`).
+
 ## When something goes wrong
 
 The script stops with **ERROR** and a **Fix** line. The full Docker output is in `.setup.log`
